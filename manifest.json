@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "ArthaNote · Household ledger",
+  "short_name": "ArthaNote",
+  "description": "A trilingual household ledger with a public sample demo and authenticated private account.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4efe6",
+  "theme_color": "#1f5e3b",
+  "lang": "en-IN",
+  "icons": [
+    { "src": "./assets/arthanote-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

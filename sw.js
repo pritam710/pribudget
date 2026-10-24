@@ -1,0 +1,26 @@
+const CACHE_NAME = 'arthanote-shell-v6';
+const APP_SHELL = [
+  './', './index.html', './login.html', './404.html', './manifest.json', './favicon.svg', './apple-touch-icon.png', './icon-192.png', './icon-512.png', './og-preview.svg', './og-preview.png', './assets/arthanote-icon.svg',
+  './src/css/themes.css', './src/js/app.js', './src/js/access.js', './src/js/config.js',
+  './src/js/db.js', './src/js/i18n.js', './src/js/legal.js', './src/js/login.js', './src/js/render.js', './src/js/state.js'
+];
+
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)))).then(() => self.clients.claim()));
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  event.respondWith(caches.match(request).then(cached => cached || fetch(request).then(response => {
+    if (response.ok) {
+      const copy = response.clone();
+      caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+    }
+    return response;
+  }).catch(() => caches.match('./index.html'))));
+});

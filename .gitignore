@@ -1,0 +1,21 @@
+# Local credentials and deployment settings
+.env*
+!.env.example
+src/js/config.local.js
+private-profile*.json
+
+# Tooling and generated files
+node_modules/
+.vercel/
+.wrangler/
+dist/
+coverage/
+*.log
+*.backup.json
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local scratch/output folders
+/outputs/
+/work/
