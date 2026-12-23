@@ -50,11 +50,11 @@ export async function verifySecret(secret, record) {
 
 export function getSavedTheme() {
   const theme = localStorage.getItem(PREFS_THEME_KEY);
-  return ['beige', 'light', 'dark'].includes(theme) ? theme : 'beige';
+  return ['light', 'dark', 'beige'].includes(theme) ? theme : 'light';
 }
 
 export function saveThemePreference(theme) {
-  if (['beige', 'light', 'dark'].includes(theme)) localStorage.setItem(PREFS_THEME_KEY, theme);
+  if (['light', 'dark', 'beige'].includes(theme)) localStorage.setItem(PREFS_THEME_KEY, theme);
 }
 
 export function getSavedLanguage() {
@@ -202,6 +202,7 @@ export async function setPinForScope(scope, pin) {
 
 export function removePinForScope(scope) {
   localStorage.removeItem(`${PIN_PREFIX}${scope}`);
+  disableBiometricForScope(scope);
   clearPinFailures(scope);
   clearPinUnlocked(scope);
 }
@@ -241,6 +242,188 @@ export function markPinUnlocked(scope = 'demo') {
 export function clearPinUnlocked(scope = 'demo') {
   try {
     sessionStorage.removeItem(`${PIN_UNLOCK_PREFIX}${scope}`);
+  } catch {
+    // Ignore storage quota issues.
+  }
+}
+
+/* WebAuthn Platform Biometrics (Fingerprint / Face ID / Windows Hello) */
+const BIOMETRIC_PREFIX = 'pribudget_biometric_v1:';
+
+function bytesToBase64Url(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlToBytes(b64url) {
+  const padded = String(b64url || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const binary = atob(padded + '='.repeat(padLen));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+export async function isBiometricSupported() {
+  if (!globalThis.isSecureContext || !globalThis.PublicKeyCredential || !navigator.credentials) {
+    return false;
+  }
+  if (typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== 'function') {
+    return false;
+  }
+  try {
+    return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+  } catch {
+    return false;
+  }
+}
+
+export function getBiometricConfig(scope = 'demo') {
+  try {
+    const raw = localStorage.getItem(`${BIOMETRIC_PREFIX}${scope}`);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed?.credentialId ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function hasBiometricEnabled(scope = 'demo') {
+  return Boolean(getBiometricConfig(scope));
+}
+
+export function disableBiometricForScope(scope = 'demo') {
+  try {
+    localStorage.removeItem(`${BIOMETRIC_PREFIX}${scope}`);
+  } catch {
+    // Ignore storage quota issues.
+  }
+}
+
+export async function enableBiometricForScope(scope = 'demo', displayName = 'PriBudget User') {
+  const supported = await isBiometricSupported();
+  if (!supported) {
+    const err = new Error('BIOMETRIC_UNAVAILABLE');
+    err.code = 'BIOMETRIC_UNAVAILABLE';
+    throw err;
+  }
+  const challenge = new Uint8Array(32);
+  crypto.getRandomValues(challenge);
+  const userId = new Uint8Array(16);
+  crypto.getRandomValues(userId);
+  const rpId = location.hostname || 'localhost';
+
+  const credential = await navigator.credentials.create({
+    publicKey: {
+      challenge,
+      rp: { name: 'PriBudget', id: rpId },
+      user: {
+        id: userId,
+        name: String(displayName || scope).slice(0, 64),
+        displayName: String(displayName || 'PriBudget User').slice(0, 64)
+      },
+      pubKeyCredParams: [
+        { alg: -7, type: 'public-key' },   // ES256
+        { alg: -257, type: 'public-key' }  // RS256
+      ],
+      authenticatorSelection: {
+        authenticatorAttachment: 'platform',
+        userVerification: 'required',
+        residentKey: 'preferred'
+      },
+      timeout: 60000,
+      attestation: 'none'
+    }
+  });
+
+  if (!credential?.rawId) {
+    const err = new Error('BIOMETRIC_FAILED');
+    err.code = 'BIOMETRIC_FAILED';
+    throw err;
+  }
+
+  const record = {
+    credentialId: bytesToBase64Url(new Uint8Array(credential.rawId)),
+    rpId,
+    createdAt: new Date().toISOString()
+  };
+  localStorage.setItem(`${BIOMETRIC_PREFIX}${scope}`, JSON.stringify(record));
+  return record;
+}
+
+export async function verifyBiometricForScope(scope = 'demo') {
+  const record = getBiometricConfig(scope);
+  if (!record?.credentialId) return { ok: false, reason: 'missing' };
+  const supported = await isBiometricSupported();
+  if (!supported) return { ok: false, reason: 'unavailable' };
+
+  const challenge = new Uint8Array(32);
+  crypto.getRandomValues(challenge);
+
+  try {
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        challenge,
+        rpId: record.rpId || location.hostname || 'localhost',
+        allowCredentials: [{
+          type: 'public-key',
+          id: base64UrlToBytes(record.credentialId)
+        }],
+        userVerification: 'required',
+        timeout: 60000
+      }
+    });
+    if (!assertion?.rawId) return { ok: false, reason: 'failed' };
+    const returnedId = bytesToBase64Url(new Uint8Array(assertion.rawId));
+    if (returnedId !== record.credentialId) return { ok: false, reason: 'mismatch' };
+    clearPinFailures(scope);
+    markPinUnlocked(scope);
+    return { ok: true };
+  } catch (error) {
+    if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
+      return { ok: false, reason: 'cancelled' };
+    }
+    return { ok: false, reason: 'failed', error };
+  }
+}
+
+/* First-time onboarding & dismissible section helper tips (per scope) */
+const ONBOARDING_PREFIX = 'pribudget_onboarding_seen_v1:';
+const HELPER_TIPS_PREFIX = 'pribudget_helper_tips_dismissed_v1:';
+
+export function hasSeenOnboarding(scope = 'demo') {
+  try {
+    return localStorage.getItem(`${ONBOARDING_PREFIX}${scope}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markOnboardingSeen(scope = 'demo') {
+  try {
+    localStorage.setItem(`${ONBOARDING_PREFIX}${scope}`, '1');
+  } catch {
+    // Ignore storage quota issues.
+  }
+}
+
+export function getDismissedTips(scope = 'demo') {
+  try {
+    const raw = localStorage.getItem(`${HELPER_TIPS_PREFIX}${scope}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function dismissHelperTip(scope = 'demo', tipKey = '') {
+  if (!tipKey) return;
+  try {
+    const current = new Set(getDismissedTips(scope));
+    current.add(tipKey);
+    localStorage.setItem(`${HELPER_TIPS_PREFIX}${scope}`, JSON.stringify([...current]));
   } catch {
     // Ignore storage quota issues.
   }

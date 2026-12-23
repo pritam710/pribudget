@@ -32,9 +32,9 @@ let activeTab = 'signin';
 function applyTheme() {
   const theme = getSavedTheme();
   document.documentElement.dataset.theme = theme;
-  const themeColors = { beige: '#f4efe6', light: '#f5f7f8', dark: '#171a18' };
+  const themeColors = { light: '#f5f7fa', dark: '#0b0e14', beige: '#f6f4ef' };
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.content = themeColors[theme] || themeColors.beige;
+  if (meta) meta.content = themeColors[theme] || themeColors.light;
 }
 
 function updateMetadata() {
@@ -138,6 +138,21 @@ document.addEventListener('click', async event => {
   }
   if (event.target.closest('[data-action="close-dialog"]')) {
     closeLegalModal();
+    return;
+  }
+  const toggleBtn = event.target.closest('[data-action="toggle-password"]');
+  if (toggleBtn) {
+    const input = document.getElementById(toggleBtn.dataset.target);
+    if (input) {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      toggleBtn.setAttribute('aria-pressed', String(show));
+      const labelKey = show ? 'hidePassword' : 'showPassword';
+      toggleBtn.dataset.i18nAria = labelKey;
+      const label = t(labelKey);
+      toggleBtn.setAttribute('aria-label', label);
+      toggleBtn.title = label;
+    }
     return;
   }
   if (event.target.id === 'existingSignOut') {

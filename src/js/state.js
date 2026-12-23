@@ -8,7 +8,7 @@ export const DEFAULT_STATE = {
   activePage: 'overview',
   viewerRole: 'self',
   language: 'en',
-  theme: 'beige',
+  theme: 'light',
   largeText: false,
   groups: [
     { id: 'grp_family', name: 'Family Circle', nameKey: 'seedFamilyGroup', icon: 'home' },

@@ -1,16 +1,16 @@
 <!doctype html>
-<html lang="en" data-theme="beige">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f4efe6" />
+    <meta name="theme-color" content="#f5f7fa" />
     <meta name="description" content="Sign in, register, or recover your PriBudget personal finance account." />
     <title>PriBudget · Sign In</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="./src/css/themes.css" />
     <script type="module" src="./src/js/login.js"></script>
   </head>
@@ -56,10 +56,16 @@
               <span data-i18n="authEmail">Email address</span>
               <input class="input" name="email" type="email" autocomplete="username" required data-i18n-placeholder="authEmail" />
             </label>
-            <label class="field-group">
-              <span data-i18n="authPassword">Password</span>
-              <input class="input" name="password" type="password" autocomplete="current-password" required />
-            </label>
+            <div class="field-group">
+              <label for="signinPassword" data-i18n="authPassword">Password</label>
+              <div class="password-field">
+                <input class="input" id="signinPassword" name="password" type="password" autocomplete="current-password" required />
+                <button type="button" class="password-toggle" data-action="toggle-password" data-target="signinPassword" aria-pressed="false" aria-label="Show password" data-i18n-aria="showPassword">
+                  <svg class="inline-icon eye-icon-show" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="inline-icon eye-icon-hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+                </button>
+              </div>
+            </div>
             <div class="auth-inline-row">
               <button class="text-button" type="button" data-switch-tab="forgot" data-i18n="forgotPasswordPrompt">Forgot your password?</button>
               <button class="text-button" type="button" data-switch-tab="register" data-i18n="tabRegister">Register</button>
@@ -97,14 +103,26 @@
               <span data-i18n="authEmail">Email address</span>
               <input class="input" name="email" type="email" autocomplete="email" required data-i18n-placeholder="authEmail" />
             </label>
-            <label class="field-group">
-              <span data-i18n="authPassword">Password</span>
-              <input class="input" name="password" type="password" autocomplete="new-password" minlength="8" required />
-            </label>
-            <label class="field-group">
-              <span data-i18n="authConfirmPassword">Confirm password</span>
-              <input class="input" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required />
-            </label>
+            <div class="field-group">
+              <label for="registerPassword" data-i18n="authPassword">Password</label>
+              <div class="password-field">
+                <input class="input" id="registerPassword" name="password" type="password" autocomplete="new-password" minlength="8" required />
+                <button type="button" class="password-toggle" data-action="toggle-password" data-target="registerPassword" aria-pressed="false" aria-label="Show password" data-i18n-aria="showPassword">
+                  <svg class="inline-icon eye-icon-show" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="inline-icon eye-icon-hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="registerConfirmPassword" data-i18n="authConfirmPassword">Confirm password</label>
+              <div class="password-field">
+                <input class="input" id="registerConfirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required />
+                <button type="button" class="password-toggle" data-action="toggle-password" data-target="registerConfirmPassword" aria-pressed="false" aria-label="Show password" data-i18n-aria="showPassword">
+                  <svg class="inline-icon eye-icon-show" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                  <svg class="inline-icon eye-icon-hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>
+                </button>
+              </div>
+            </div>
             <div class="legal-consent-row">
               <input type="checkbox" id="acceptLegal" name="acceptLegal" aria-labelledby="legalConsentText" required />
               <span id="legalConsentText">

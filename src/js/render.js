@@ -18,7 +18,7 @@ import {
 import { GEMINI_MODELS, getGeminiApiKey, getGeminiModel, hasGeminiKey } from './ai.js';
 import { formatPayoffDate, normalizeLoan, simulateAmortization, simulatePrepayment } from './finance.js';
 import { t, translateDom } from './i18n.js';
-import { hasPinEnabled, saveThemePreference } from './security.js';
+import { hasBiometricEnabled, hasPinEnabled, saveThemePreference } from './security.js';
 import { state } from './state.js';
 
 const PAGES = [
@@ -36,10 +36,10 @@ export function renderApp(context = {}) {
   const page = state.activePage || 'overview';
   const renderers = {
     overview: renderOverview,
-    incomes: renderIncomes,
-    assets: renderAssets,
-    loans: () => renderLoans(context.simStateMap),
-    bills: renderBills,
+    incomes: () => renderIncomes(context),
+    assets: () => renderAssets(context),
+    loans: () => renderLoans(context.simStateMap, context),
+    bills: () => renderBills(context),
     settings: () => renderSettings(context)
   };
   root.innerHTML = (renderers[page] || renderOverview)();
@@ -79,6 +79,12 @@ export function renderChrome() {
     `).join('');
   }
 
+  const guideButton = document.getElementById('guideButton');
+  if (guideButton) {
+    guideButton.setAttribute('aria-label', t('guideOpen'));
+    guideButton.title = t('guideOpen');
+  }
+
   const settingsButton = document.getElementById('settingsButton');
   if (settingsButton) {
     settingsButton.classList.toggle('is-active', currentPage === 'settings');
@@ -97,11 +103,11 @@ export function renderChrome() {
     viewer.value = state.viewerRole || 'self';
   }
 
-  document.documentElement.dataset.theme = state.theme || 'beige';
-  saveThemePreference(state.theme || 'beige');
-  const themeColors = { beige: '#f4efe6', light: '#f5f7f8', dark: '#171a18' };
+  document.documentElement.dataset.theme = state.theme || 'light';
+  saveThemePreference(state.theme || 'light');
+  const themeColors = { light: '#f5f7fa', dark: '#0b0e14', beige: '#f6f4ef' };
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
-  if (themeColorMeta) themeColorMeta.content = themeColors[state.theme] || themeColors.beige;
+  if (themeColorMeta) themeColorMeta.content = themeColors[state.theme] || themeColors.light;
   document.documentElement.classList.toggle('viewer-preview', state.viewerRole !== 'self');
   document.documentElement.classList.toggle('large-text', Boolean(state.largeText));
 
@@ -295,10 +301,33 @@ function renderOverview() {
   `;
 }
 
-function renderIncomes() {
+function helperTipHtml(tipKey, textKey, context = {}) {
+  const dismissed = context.dismissedTips || [];
+  if (dismissed.includes(tipKey)) return '';
+  return `<aside class="helper-tip" role="note">
+    <div class="helper-tip-copy">${iconSvg('info')}<span>${escapeHtml(t(textKey))}</span></div>
+    <button type="button" class="helper-tip-close" data-action="dismiss-tip" data-tip="${escapeHtml(tipKey)}" aria-label="${escapeHtml(t('tipDismiss'))}" title="${escapeHtml(t('tipDismiss'))}">×</button>
+  </aside>`;
+}
+
+function pinFieldHtml(id, name, labelKey) {
+  return `<div class="field-group">
+    <label for="${escapeHtml(id)}">${escapeHtml(t(labelKey))}</label>
+    <div class="password-field">
+      <input class="input money-input" id="${escapeHtml(id)}" name="${escapeHtml(name)}" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="••••" />
+      <button type="button" class="password-toggle" data-action="toggle-password" data-target="${escapeHtml(id)}" aria-pressed="false" aria-label="${escapeHtml(t('showPin'))}" title="${escapeHtml(t('showPin'))}">
+        <span class="eye-icon-show">${iconSvg('eye')}</span>
+        <span class="eye-icon-hide">${iconSvg('eyeOff')}</span>
+      </button>
+    </div>
+  </div>`;
+}
+
+function renderIncomes(context = {}) {
   const incomes = getTotals().incomes;
   const add = `<button class="button button-primary" type="button" data-action="add-income">＋ ${escapeHtml(t('addIncome'))}</button>`;
   return `${heading('navIncome', 'incomeTitle', 'incomeIntro', add)}
+    ${helperTipHtml('incomes', 'tipIncome', context)}
     <section class="card-grid">${incomes.length ? incomes.map(income => {
       const total = monthlyIncome(income);
       const rate = income.type === 'lending' && income.principal > 0 ? (total / income.principal * 100).toFixed(2) : '';
@@ -311,7 +340,7 @@ function renderIncomes() {
           </div>
           ${itemActionButtons('incomes', income.id, 'edit-income')}
         </div>
-        <div class="collection-total"><span>${escapeHtml(t('totalCollection'))}</span><strong class="money">+${formatINR(total)}<small>${escapeHtml(t('perMonth'))}</small></strong>${rate ? `<small class="rate-note">${escapeHtml(t('interestNote', { rate }))}</small>` : ''}</div>
+        <div class="collection-total"><span>${escapeHtml(t('totalCollection'))}</span><strong class="money is-positive">+${formatINR(total)}<small>${escapeHtml(t('perMonth'))}</small></strong>${rate ? `<small class="rate-note">${escapeHtml(t('interestNote', { rate }))}</small>` : ''}</div>
         <div class="field-grid">
           ${income.type === 'lending' ? `${moneyStepper({ collection: 'incomes', id: income.id, field: 'principal', label: 'principalGiven', value: income.principal, step: 10000 })}${moneyStepper({ collection: 'incomes', id: income.id, field: 'monthlyAmount', label: 'monthlyReceived', value: income.monthlyAmount, step: 500 })}` : ''}
           ${income.type === 'rental' ? `${moneyStepper({ collection: 'incomes', id: income.id, field: 'baseRent', label: 'baseRent', value: income.baseRent, step: 500 })}${moneyStepper({ collection: 'incomes', id: income.id, field: 'tenantLightBill', label: 'tenantLight', value: income.tenantLightBill, step: 100 })}` : ''}
@@ -322,12 +351,13 @@ function renderIncomes() {
     }).join('') : emptyState()}</section>`;
 }
 
-function renderAssets() {
+function renderAssets(context = {}) {
   const totals = getTotals();
   const properties = totals.properties;
   const lent = totals.incomes.filter(income => income.type === 'lending');
   const add = `<button class="button button-primary" type="button" data-action="add-property">＋ ${escapeHtml(t('addProperty'))}</button>`;
   return `${heading('navAssets', 'assetTitle', 'assetIntro', add)}
+    ${helperTipHtml('assets', 'tipAssets', context)}
     <section class="bill-summary">
       ${amountCard('propertyTotal', totals.combinedAssets, `${t('principalLent')}: ${formatINR(totals.principalLent)}`)}
       ${amountCard('totalDebt', totals.totalDebt, '', totals.totalDebt > 0 ? 'metric-negative' : '')}
@@ -417,7 +447,7 @@ export function renderSimulatorResultsHtml(simResult, loan) {
   `;
 }
 
-function renderLoans(simStateMap) {
+function renderLoans(simStateMap, context = {}) {
   const totals = getTotals();
   const loans = totals.loans;
   const timelineItems = state.shortLoans.filter(canViewerSee).slice().sort((a, b) => {
@@ -573,6 +603,7 @@ function renderLoans(simStateMap) {
   }).join('') : `<p class="muted timeline-empty">${escapeHtml(t('timelineEmpty'))}</p>`;
 
   return `${heading('navLoans', 'loanTitle', 'loanIntro', add)}
+    ${helperTipHtml('loans', 'tipLoans', context)}
     <section class="bill-summary">
       ${amountCard('totalDebt', totals.totalDebt, '', totals.totalDebt > 0 ? 'metric-negative' : '')}
       ${amountCard('monthlyEmi', totals.monthlyEmi, `${t('foirLabel')}: ${totals.foir.valid ? `${totals.foir.percent.toFixed(1)}%` : t('foirNoIncome')}`)}
@@ -593,12 +624,13 @@ function renderLoans(simStateMap) {
     </section>`;
 }
 
-function renderBills() {
+function renderBills(context = {}) {
   const totals = getTotals();
   const buckets = totals.buckets;
   const monthNow = new Date().toLocaleDateString(`${state.language || 'en'}-IN`, { month: 'long', year: 'numeric' });
   const addBillBtn = `<button class="button button-primary" type="button" data-action="add-bill">＋ ${escapeHtml(t('addBill'))}</button>`;
   return `${heading('navBills', 'billsTitle', 'billsIntro', addBillBtn)}
+    ${helperTipHtml('bills', 'tipBills', context)}
     <section class="bill-summary">
       ${amountCard('afterEmis', totals.afterEmis)}
       ${amountCard('fixedBills', totals.fixedBills)}
@@ -678,9 +710,9 @@ function renderSettings(context = {}) {
   ];
 
   const themeOptions = [
-    ['beige', 'themeWarm', 'swatch-beige'],
     ['light', 'themeLight', 'swatch-light'],
-    ['dark', 'themeDark', 'swatch-dark']
+    ['dark', 'themeDark', 'swatch-dark'],
+    ['beige', 'themeWarm', 'swatch-beige']
   ];
   const langOptions = [
     ['en', 'English', 'EN'],
@@ -749,25 +781,40 @@ function renderSettings(context = {}) {
         ${pinEnabled ? `
           <form class="settings-pin-form" data-form="pin-change">
             <div class="field-grid">
-              <label class="field-group"><span>${escapeHtml(t('pinCurrent'))}</span><input class="input money-input" name="currentPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="••••" /></label>
-              <label class="field-group"><span>${escapeHtml(t('pinEnterNew'))}</span><input class="input money-input" name="newPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="••••" /></label>
-              <label class="field-group"><span>${escapeHtml(t('pinConfirmNew'))}</span><input class="input money-input" name="confirmPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="••••" /></label>
+              ${pinFieldHtml('pinCurrentInput', 'currentPin', 'pinCurrent')}
+              ${pinFieldHtml('pinChangeNewInput', 'newPin', 'pinEnterNew')}
+              ${pinFieldHtml('pinChangeConfirmInput', 'confirmPin', 'pinConfirmNew')}
             </div>
             <div class="settings-actions-row">
               <button class="button button-primary" type="submit">${escapeHtml(t('pinChange'))}</button>
               <button class="button button-quiet danger-text" type="button" data-action="remove-pin">${escapeHtml(t('pinRemove'))}</button>
             </div>
           </form>
+          <div class="biometric-settings-box" id="biometricSettingsBox">
+            <div class="biometric-row-head">
+              <div class="biometric-row-copy">
+                <strong>${iconSvg('fingerprint')} ${escapeHtml(t('biometricTitle'))}</strong>
+                <small>${escapeHtml(context.biometricSupported ? t('biometricSubtitle') : t('biometricUnsupportedNote'))}</small>
+              </div>
+              ${context.biometricSupported ? `
+                <button class="button ${hasBiometricEnabled(pinScope) ? 'button-quiet danger-text' : 'button-primary'} compact-action" type="button" data-action="toggle-biometric" aria-pressed="${hasBiometricEnabled(pinScope)}">
+                  ${iconSvg('fingerprint')} ${escapeHtml(t(hasBiometricEnabled(pinScope) ? 'biometricDisableBtn' : 'biometricEnableBtn'))}
+                </button>
+              ` : ''}
+            </div>
+            ${context.biometricSupported && hasBiometricEnabled(pinScope) ? `<span class="pin-status-pill is-enabled">${escapeHtml(t('biometricStatusOn'))}</span>` : ''}
+          </div>
         ` : `
           <form class="settings-pin-form" data-form="pin-enable">
             <div class="field-grid">
-              <label class="field-group"><span>${escapeHtml(t('pinEnterNew'))}</span><input class="input money-input" name="newPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="••••" /></label>
-              <label class="field-group"><span>${escapeHtml(t('pinConfirmNew'))}</span><input class="input money-input" name="confirmPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required placeholder="••••" /></label>
+              ${pinFieldHtml('pinEnableNewInput', 'newPin', 'pinEnterNew')}
+              ${pinFieldHtml('pinEnableConfirmInput', 'confirmPin', 'pinConfirmNew')}
             </div>
             <div class="settings-actions-row">
               <button class="button button-primary" type="submit">${escapeHtml(t('pinSave'))}</button>
             </div>
           </form>
+          <p class="muted settings-footnote">${escapeHtml(t('biometricRequiresPin'))}</p>
         `}
         <p class="muted settings-footnote">${escapeHtml(t('pinDeviceNote'))}</p>
       </section>
@@ -894,6 +941,7 @@ function renderSettings(context = {}) {
           <div><h2>${escapeHtml(t('settingsLegal'))}</h2></div>
         </div>
         <div class="settings-link-list">
+          <button class="settings-link-row" type="button" data-action="open-guide"><span>${iconSvg('help')} ${escapeHtml(t('guideReplay'))}</span>${iconSvg('chevronRight')}</button>
           <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="terms"><span>${escapeHtml(t('terms'))}</span>${iconSvg('chevronRight')}</button>
           <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="privacy"><span>${escapeHtml(t('privacyPolicy'))}</span>${iconSvg('chevronRight')}</button>
           <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="cookies"><span>${escapeHtml(t('cookies'))}</span>${iconSvg('chevronRight')}</button>
@@ -1090,6 +1138,74 @@ export function renderAiDrawerHtml({ tab = 'chat', messages = [], importItems = 
           <div id="aiImportPreview">${hasSearchedImport ? renderAiImportPreviewHtml(importItems) : ''}</div>
         </div>
       `}
+    </div>
+  `;
+}
+
+export function renderGuideDialogHtml(step = 0) {
+  const steps = [
+    {
+      icon: 'income',
+      titleKey: 'guideStep1Title',
+      bodyKey: 'guideStep1Body',
+      tipKey: 'guideStep1Tip',
+      targetPage: 'incomes'
+    },
+    {
+      icon: 'loans',
+      titleKey: 'guideStep2Title',
+      bodyKey: 'guideStep2Body',
+      tipKey: 'guideStep2Tip',
+      targetPage: 'loans'
+    },
+    {
+      icon: 'assets',
+      titleKey: 'guideStep3Title',
+      bodyKey: 'guideStep3Body',
+      tipKey: 'guideStep3Tip',
+      targetPage: 'assets'
+    }
+  ];
+  const current = Math.max(0, Math.min(steps.length - 1, Number(step) || 0));
+  const data = steps[current];
+  const isFirst = current === 0;
+  const isLast = current === steps.length - 1;
+
+  return `
+    <div class="dialog-body guide-dialog-body">
+      <div class="dialog-head">
+        <div>
+          <p class="guide-step-counter">${escapeHtml(t('guideStepOf', { current: current + 1, total: steps.length }))}</p>
+          <h2 id="guideDialogTitle">${escapeHtml(t('guideModalTitle'))}</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-guide" aria-label="${escapeHtml(t('closeModal'))}">×</button>
+      </div>
+
+      <div class="guide-progress-row" aria-hidden="true">
+        ${steps.map((_, idx) => `<span class="guide-step-bar ${idx < current ? 'is-done' : idx === current ? 'is-active' : ''}"></span>`).join('')}
+      </div>
+
+      <div class="guide-content">
+        <span class="guide-hero-icon" aria-hidden="true">${iconSvg(data.icon)}</span>
+        <h3>${escapeHtml(t(data.titleKey))}</h3>
+        <p>${escapeHtml(t(data.bodyKey))}</p>
+        <div class="guide-tip-pill">${iconSvg('sparkles')} <span>${escapeHtml(t(data.tipKey))}</span></div>
+        <div class="guide-jump-row">
+          <button type="button" class="button button-secondary compact-action" data-action="guide-jump" data-page-target="${escapeHtml(data.targetPage)}">
+            ${escapeHtml(t('guideTakeMeThere'))} →
+          </button>
+        </div>
+      </div>
+
+      <div class="guide-footer">
+        <button type="button" class="text-button" data-action="close-guide">${escapeHtml(t('guideSkip'))}</button>
+        <div class="guide-nav-btns">
+          ${isFirst ? '' : `<button type="button" class="button button-quiet compact-action" data-action="guide-prev">${escapeHtml(t('guideBack'))}</button>`}
+          <button type="button" class="button button-primary compact-action" data-action="${isLast ? 'close-guide' : 'guide-next'}" autofocus>
+            ${escapeHtml(t(isLast ? 'guideDone' : 'guideNext'))}
+          </button>
+        </div>
+      </div>
     </div>
   `;
 }

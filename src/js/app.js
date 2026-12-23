@@ -40,21 +40,31 @@ import {
   renderAiImportPreviewHtml,
   renderAiMessagesHtml,
   renderApp,
+  renderGuideDialogHtml,
   renderScheduleRowsHtml,
   renderSimulatorResultsHtml
 } from './render.js';
 import {
   clearPinUnlocked,
+  disableBiometricForScope,
+  dismissHelperTip,
+  enableBiometricForScope,
+  getDismissedTips,
   getPinLockoutStatus,
   getSavedLanguage,
   getSavedTheme,
+  hasBiometricEnabled,
   hasPinEnabled,
+  hasSeenOnboarding,
+  isBiometricSupported,
   isPinUnlocked,
   isValidPin,
+  markOnboardingSeen,
   removePinForScope,
   saveLanguagePreference,
   saveThemePreference,
   setPinForScope,
+  verifyBiometricForScope,
   verifyPinForScope
 } from './security.js';
 import { createPrivateStarterState, DEFAULT_STATE, hydrateState, state, stateSnapshot } from './state.js';
@@ -63,15 +73,24 @@ const dialog = document.getElementById('appDialog');
 const dialogContent = document.getElementById('dialogContent');
 const aiDialog = document.getElementById('aiDialog');
 const aiDialogContent = document.getElementById('aiDialogContent');
+const guideDialog = document.getElementById('guideDialog');
+const guideDialogContent = document.getElementById('guideDialogContent');
 const pinOverlay = document.getElementById('pinLockOverlay');
 const pinDots = document.getElementById('pinDots');
+const pinEyeToggle = document.getElementById('pinEyeToggle');
 const pinUnlockError = document.getElementById('pinUnlockError');
+const biometricUnlockBtn = document.getElementById('biometricUnlockBtn');
+const biometricDivider = document.getElementById('biometricDivider');
 
 let activeDialog = null;
 let accessDraft = null;
 let toastTimeout;
 let pinEntryBuffer = '';
+let pinVisible = false;
 let pinVerifying = false;
+let biometricSupported = false;
+let biometricBusy = false;
+let guideStep = 0;
 const loanSimState = new Map();
 
 let deferredInstallPrompt = null;
@@ -127,33 +146,108 @@ function renderContext() {
     user: cloud.user,
     pinScope: getPinScope(),
     simStateMap: loanSimState,
-    pwaHint: getPwaHint()
+    pwaHint: getPwaHint(),
+    biometricSupported,
+    dismissedTips: getDismissedTips(getPinScope())
   };
 }
 
 function updatePinDots() {
   if (!pinDots) return;
   pinDots.querySelectorAll('.pin-dot').forEach((dot, idx) => {
-    dot.classList.toggle('is-filled', idx < pinEntryBuffer.length);
+    const filled = idx < pinEntryBuffer.length;
+    dot.classList.toggle('is-filled', filled);
+    dot.classList.toggle('is-revealed', pinVisible);
+    dot.textContent = pinVisible && filled ? pinEntryBuffer[idx] : '';
   });
+  if (pinEyeToggle) {
+    pinEyeToggle.setAttribute('aria-pressed', String(pinVisible));
+    const label = t(pinVisible ? 'hidePin' : 'showPin');
+    pinEyeToggle.setAttribute('aria-label', label);
+    pinEyeToggle.title = label;
+  }
+}
+
+async function attemptBiometricUnlock(silent = false) {
+  if (biometricBusy || pinOverlay.hidden) return;
+  const scope = getPinScope();
+  if (!hasBiometricEnabled(scope)) return;
+  biometricBusy = true;
+  if (biometricUnlockBtn) biometricUnlockBtn.disabled = true;
+  try {
+    const res = await verifyBiometricForScope(scope);
+    if (res.ok) {
+      stopPinLockoutTimer();
+      pinEntryBuffer = '';
+      pinVisible = false;
+      hidePinLock();
+      refresh();
+      maybeOpenFirstTimeGuide();
+    } else if (!silent && res.reason !== 'cancelled') {
+      pinUnlockError.textContent = t('biometricFailed');
+      pinUnlockError.hidden = false;
+    }
+  } finally {
+    biometricBusy = false;
+    if (biometricUnlockBtn) biometricUnlockBtn.disabled = false;
+  }
 }
 
 function showPinLock() {
   pinEntryBuffer = '';
+  pinVisible = false;
   pinUnlockError.hidden = true;
   pinUnlockError.textContent = '';
   updatePinDots();
+  const scope = getPinScope();
+  const bioOn = hasBiometricEnabled(scope);
+  if (biometricUnlockBtn) biometricUnlockBtn.hidden = !bioOn;
+  if (biometricDivider) biometricDivider.hidden = !bioOn;
   document.getElementById('authBoot').hidden = true;
   document.getElementById('appFrame').hidden = true;
   pinOverlay.hidden = false;
   translateDom(pinOverlay);
-  renderPinLockoutState(getPinScope());
+  renderPinLockoutState(scope);
+  if (bioOn) {
+    setTimeout(() => {
+      if (!pinOverlay.hidden && hasBiometricEnabled(getPinScope())) {
+        attemptBiometricUnlock(true);
+      }
+    }, 180);
+  }
 }
 
 function hidePinLock() {
   stopPinLockoutTimer();
+  pinVisible = false;
+  pinEntryBuffer = '';
+  updatePinDots();
   pinOverlay.hidden = true;
   document.getElementById('appFrame').hidden = false;
+}
+
+function openGuideModal(step = 0) {
+  guideStep = Math.max(0, Math.min(2, Number(step) || 0));
+  if (!guideDialog || !guideDialogContent) return;
+  guideDialogContent.innerHTML = renderGuideDialogHtml(guideStep);
+  translateDom(guideDialogContent);
+  if (!guideDialog.open) guideDialog.showModal();
+}
+
+function closeGuideModal(markSeen = true) {
+  if (markSeen) markOnboardingSeen(getPinScope());
+  if (guideDialog?.open) guideDialog.close();
+}
+
+function maybeOpenFirstTimeGuide() {
+  const scope = getPinScope();
+  if (!hasSeenOnboarding(scope) && pinOverlay.hidden) {
+    setTimeout(() => {
+      if (!hasSeenOnboarding(getPinScope()) && pinOverlay.hidden && !dialog?.open && !aiDialog?.open) {
+        openGuideModal(0);
+      }
+    }, 120);
+  }
 }
 
 function activateApp(mode, authType = 'demo') {
@@ -168,11 +262,12 @@ function activateApp(mode, authType = 'demo') {
   }
   hidePinLock();
   refresh();
+  maybeOpenFirstTimeGuide();
 }
 
 function validateHydratedState() {
   if (!['en', 'hi', 'mr'].includes(state.language)) state.language = getSavedLanguage();
-  if (!['beige', 'light', 'dark'].includes(state.theme)) state.theme = getSavedTheme();
+  if (!['light', 'dark', 'beige'].includes(state.theme)) state.theme = getSavedTheme();
   setLanguage(state.language);
   document.documentElement.dataset.theme = state.theme;
 }
@@ -865,8 +960,10 @@ async function handlePinDigitInput(digit) {
     if (ok) {
       stopPinLockoutTimer();
       pinEntryBuffer = '';
+      pinVisible = false;
       hidePinLock();
       refresh();
+      maybeOpenFirstTimeGuide();
     } else {
       pinEntryBuffer = '';
       updatePinDots();
@@ -1018,6 +1115,10 @@ function setLanguagePreference(language) {
   saveState(stateSnapshot());
   refresh();
   if (activeDialog) drawDialog();
+  if (guideDialog?.open && guideDialogContent) {
+    guideDialogContent.innerHTML = renderGuideDialogHtml(guideStep);
+    translateDom(guideDialogContent);
+  }
 }
 
 function handleAction(action, target) {
@@ -1153,6 +1254,59 @@ function handleAction(action, target) {
   if (action === 'lock-now') {
     clearPinUnlocked(getPinScope());
     showPinLock();
+    return;
+  }
+  if (action === 'toggle-password') {
+    const input = document.getElementById(target.dataset.target);
+    if (input) {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      target.setAttribute('aria-pressed', String(show));
+      const isPin = input.dataset.kind === 'pin' || input.name?.toLowerCase().includes('pin');
+      const label = t(show ? (isPin ? 'hidePin' : 'hidePassword') : (isPin ? 'showPin' : 'showPassword'));
+      target.setAttribute('aria-label', label);
+      target.title = label;
+    }
+    return;
+  }
+  if (action === 'toggle-pin-visibility') {
+    pinVisible = !pinVisible;
+    updatePinDots();
+    return;
+  }
+  if (action === 'biometric-unlock') {
+    attemptBiometricUnlock(false);
+    return;
+  }
+  if (action === 'toggle-biometric') {
+    handleToggleBiometric();
+    return;
+  }
+  if (action === 'open-guide') {
+    openGuideModal(0);
+    return;
+  }
+  if (action === 'close-guide') {
+    closeGuideModal(true);
+    return;
+  }
+  if (action === 'guide-next') {
+    openGuideModal(guideStep + 1);
+    return;
+  }
+  if (action === 'guide-prev') {
+    openGuideModal(guideStep - 1);
+    return;
+  }
+  if (action === 'guide-jump') {
+    const dest = target.dataset.pageTarget;
+    closeGuideModal(true);
+    if (dest) setPage(dest);
+    return;
+  }
+  if (action === 'dismiss-tip') {
+    dismissHelperTip(getPinScope(), target.dataset.tip);
+    refresh();
     return;
   }
   if (action === 'remove-pin') {
@@ -1835,8 +1989,34 @@ dialog.addEventListener('click', event => {
   if (event.target === dialog) closeDialog();
 });
 dialog.addEventListener('close', () => { if (!dialog.open) { activeDialog = null; accessDraft = null; } });
+async function handleToggleBiometric() {
+  const scope = getPinScope();
+  if (hasBiometricEnabled(scope)) {
+    disableBiometricForScope(scope);
+    refresh();
+    showToast(t('biometricDisabledToast'));
+    return;
+  }
+  try {
+    await enableBiometricForScope(scope, cloud.user?.email || 'PriBudget User');
+    refresh();
+    showToast(t('biometricEnabledToast'));
+  } catch (error) {
+    if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
+      return;
+    }
+    showToast(t(error?.code === 'BIOMETRIC_UNAVAILABLE' ? 'biometricUnsupportedNote' : 'biometricSetupFailed'), true);
+  }
+}
+
 aiDialog?.addEventListener('click', event => {
   if (event.target === aiDialog) closeAiDrawer();
+});
+guideDialog?.addEventListener('click', event => {
+  if (event.target === guideDialog) closeGuideModal(true);
+});
+guideDialog?.addEventListener('close', () => {
+  markOnboardingSeen(getPinScope());
 });
 
 window.addEventListener('beforeinstallprompt', event => {
@@ -1908,6 +2088,11 @@ async function bootApp() {
   validateHydratedState();
   activateApp('private', result.authType);
 }
+
+isBiometricSupported().then(supported => {
+  biometricSupported = supported;
+  if (state.activePage === 'settings' && pinOverlay.hidden) refresh();
+});
 
 bootApp().catch(error => {
   console.warn('PriBudget could not initialize.', error);
