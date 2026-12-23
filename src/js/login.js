@@ -32,7 +32,7 @@ let activeTab = 'signin';
 function applyTheme() {
   const theme = getSavedTheme();
   document.documentElement.dataset.theme = theme;
-  const themeColors = { light: '#f5f7fa', dark: '#0b0e14', beige: '#f6f4ef' };
+  const themeColors = { light: '#1F5E3B', dark: '#0b0e14', beige: '#1F5E3B' };
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = themeColors[theme] || themeColors.light;
 }

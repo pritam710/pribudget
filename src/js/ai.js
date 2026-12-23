@@ -828,6 +828,9 @@ export function validateBackupPayload(parsed) {
       return { valid: false, error: `Invalid non-object entry inside "${key}" array.` };
     }
   }
+  if (parsed.profile !== undefined && (!parsed.profile || typeof parsed.profile !== 'object' || Array.isArray(parsed.profile))) {
+    return { valid: false, error: 'Invalid "profile" object in backup.' };
+  }
   const sanitized = sanitizeBackupValue(parsed);
   return {
     valid: true,

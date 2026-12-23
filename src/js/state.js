@@ -3,6 +3,50 @@ import { normalizeLoan } from './finance.js';
 const family = ['grp_family'];
 const share = (groups = family, members = []) => ({ private: false, groups: [...groups], members: [...members] });
 
+export const FINANCIAL_GOALS = ['debt_free', 'wealth_building', 'home_purchase', 'emergency_fund', 'retirement'];
+export const AVATAR_TONES = ['forest', 'emerald', 'teal', 'slate', 'amber', 'plum'];
+
+export const DEFAULT_PROFILE = {
+  fullName: '',
+  occupation: '',
+  organization: '',
+  city: '',
+  financialGoal: 'wealth_building',
+  savingsTargetPercent: 25,
+  avatarInitials: '',
+  avatarColor: 'forest'
+};
+
+export function normalizeProfile(raw = {}) {
+  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const goal = FINANCIAL_GOALS.includes(src.financialGoal) ? src.financialGoal : DEFAULT_PROFILE.financialGoal;
+  const color = AVATAR_TONES.includes(src.avatarColor) ? src.avatarColor : DEFAULT_PROFILE.avatarColor;
+  const targetRaw = Number(src.savingsTargetPercent);
+  const savingsTargetPercent = Number.isFinite(targetRaw)
+    ? Math.max(0, Math.min(100, Math.round(targetRaw)))
+    : DEFAULT_PROFILE.savingsTargetPercent;
+  return {
+    fullName: String(src.fullName || '').trim().slice(0, 80),
+    occupation: String(src.occupation || '').trim().slice(0, 80),
+    organization: String(src.organization || '').trim().slice(0, 80),
+    city: String(src.city || '').trim().slice(0, 80),
+    financialGoal: goal,
+    savingsTargetPercent,
+    avatarInitials: String(src.avatarInitials || '').trim().toUpperCase().slice(0, 3),
+    avatarColor: color
+  };
+}
+
+export function getProfileInitials(profile = {}) {
+  const custom = String(profile?.avatarInitials || '').trim().toUpperCase().slice(0, 3);
+  if (custom) return custom;
+  const name = String(profile?.fullName || '').trim();
+  if (!name) return 'PB';
+  const parts = name.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  return parts[0].slice(0, 2).toUpperCase();
+}
+
 export const DEFAULT_STATE = {
   schemaVersion: 2,
   activePage: 'overview',
@@ -10,6 +54,16 @@ export const DEFAULT_STATE = {
   language: 'en',
   theme: 'light',
   largeText: false,
+  profile: {
+    fullName: 'Aarav Mehta',
+    occupation: 'Financial Planner',
+    organization: 'PriBudget Demo',
+    city: 'Pune, India',
+    financialGoal: 'wealth_building',
+    savingsTargetPercent: 25,
+    avatarInitials: 'AM',
+    avatarColor: 'forest'
+  },
   groups: [
     { id: 'grp_family', name: 'Family Circle', nameKey: 'seedFamilyGroup', icon: 'home' },
     { id: 'grp_friends', name: 'Friends', nameKey: 'seedFriendsGroup', icon: 'people' },
@@ -147,6 +201,7 @@ export function createPrivateStarterState() {
   starter.schemaVersion = 2;
   starter.activePage = 'overview';
   starter.viewerRole = 'self';
+  starter.profile = structuredClone(DEFAULT_PROFILE);
   starter.members = [];
   starter.incomes = [];
   starter.properties = [];
@@ -217,12 +272,13 @@ export function hydrateState(saved) {
   if (!isV2) {
     merged.buckets = migrateHouseholdBucketsV1ToV2(merged.buckets);
   }
+  merged.profile = normalizeProfile(saved.profile ?? DEFAULT_STATE.profile);
   merged.properties = merged.properties.map(migrateAsset);
   merged.loans = merged.loans.map(migrateLoan);
   merged.schemaVersion = 2;
   if (merged.activePage === 'home') merged.activePage = 'overview';
   if (merged.activePage === 'people' || merged.activePage === 'legal') merged.activePage = 'settings';
-  if (!['overview', 'incomes', 'assets', 'loans', 'bills', 'settings'].includes(merged.activePage)) merged.activePage = 'overview';
+  if (!['overview', 'incomes', 'assets', 'loans', 'bills', 'profile', 'settings'].includes(merged.activePage)) merged.activePage = 'overview';
   Object.assign(state, merged);
   return state;
 }

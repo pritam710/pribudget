@@ -301,41 +301,52 @@ export function disableBiometricForScope(scope = 'demo') {
   }
 }
 
+function isLocalOrIpHostname(hostname = '') {
+  if (!hostname) return true;
+  if (hostname === 'localhost' || hostname.endsWith('.localhost')) return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) return true;
+  if (hostname.includes(':')) return true;
+  return false;
+}
+
 export async function enableBiometricForScope(scope = 'demo', displayName = 'PriBudget User') {
   const supported = await isBiometricSupported();
   if (!supported) {
     const err = new Error('BIOMETRIC_UNAVAILABLE');
     err.code = 'BIOMETRIC_UNAVAILABLE';
+    err.name = 'NotSupportedError';
     throw err;
   }
   const challenge = new Uint8Array(32);
   crypto.getRandomValues(challenge);
   const userId = new Uint8Array(16);
   crypto.getRandomValues(userId);
-  const rpId = location.hostname || 'localhost';
+  const cleanName = String(displayName || scope || 'PriBudget User').trim().slice(0, 64) || 'PriBudget User';
+  const rp = { name: 'PriBudget' };
 
-  const credential = await navigator.credentials.create({
-    publicKey: {
-      challenge,
-      rp: { name: 'PriBudget', id: rpId },
-      user: {
-        id: userId,
-        name: String(displayName || scope).slice(0, 64),
-        displayName: String(displayName || 'PriBudget User').slice(0, 64)
-      },
-      pubKeyCredParams: [
-        { alg: -7, type: 'public-key' },   // ES256
-        { alg: -257, type: 'public-key' }  // RS256
-      ],
-      authenticatorSelection: {
-        authenticatorAttachment: 'platform',
-        userVerification: 'required',
-        residentKey: 'preferred'
-      },
-      timeout: 60000,
-      attestation: 'none'
-    }
-  });
+  const publicKey = {
+    challenge,
+    rp,
+    user: {
+      id: userId,
+      name: cleanName,
+      displayName: cleanName
+    },
+    pubKeyCredParams: [
+      { type: 'public-key', alg: -7 },
+      { type: 'public-key', alg: -257 }
+    ],
+    authenticatorSelection: {
+      authenticatorAttachment: 'platform',
+      userVerification: 'required',
+      residentKey: 'discouraged',
+      requireResidentKey: false
+    },
+    timeout: 60000,
+    attestation: 'none'
+  };
+
+  const credential = await navigator.credentials.create({ publicKey });
 
   if (!credential?.rawId) {
     const err = new Error('BIOMETRIC_FAILED');
@@ -345,7 +356,7 @@ export async function enableBiometricForScope(scope = 'demo', displayName = 'Pri
 
   const record = {
     credentialId: bytesToBase64Url(new Uint8Array(credential.rawId)),
-    rpId,
+    ...(!isLocalOrIpHostname(location.hostname) ? { host: location.hostname } : {}),
     createdAt: new Date().toISOString()
   };
   localStorage.setItem(`${BIOMETRIC_PREFIX}${scope}`, JSON.stringify(record));
@@ -356,24 +367,28 @@ export async function verifyBiometricForScope(scope = 'demo') {
   const record = getBiometricConfig(scope);
   if (!record?.credentialId) return { ok: false, reason: 'missing' };
   const supported = await isBiometricSupported();
-  if (!supported) return { ok: false, reason: 'unavailable' };
+  if (!supported) return { ok: false, reason: 'unavailable', errorName: 'NotSupportedError' };
 
   const challenge = new Uint8Array(32);
   crypto.getRandomValues(challenge);
 
+  const publicKey = {
+    challenge,
+    allowCredentials: [{
+      type: 'public-key',
+      id: base64UrlToBytes(record.credentialId),
+      transports: ['internal']
+    }],
+    userVerification: 'required',
+    timeout: 60000
+  };
+
+  if (record.rpId && !isLocalOrIpHostname(record.rpId) && record.rpId === location.hostname) {
+    publicKey.rpId = record.rpId;
+  }
+
   try {
-    const assertion = await navigator.credentials.get({
-      publicKey: {
-        challenge,
-        rpId: record.rpId || location.hostname || 'localhost',
-        allowCredentials: [{
-          type: 'public-key',
-          id: base64UrlToBytes(record.credentialId)
-        }],
-        userVerification: 'required',
-        timeout: 60000
-      }
-    });
+    const assertion = await navigator.credentials.get({ publicKey });
     if (!assertion?.rawId) return { ok: false, reason: 'failed' };
     const returnedId = bytesToBase64Url(new Uint8Array(assertion.rawId));
     if (returnedId !== record.credentialId) return { ok: false, reason: 'mismatch' };
@@ -381,10 +396,11 @@ export async function verifyBiometricForScope(scope = 'demo') {
     markPinUnlocked(scope);
     return { ok: true };
   } catch (error) {
-    if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
-      return { ok: false, reason: 'cancelled' };
+    const errorName = error?.name || 'Error';
+    if (errorName === 'NotAllowedError' || errorName === 'AbortError') {
+      return { ok: false, reason: 'cancelled', errorName, error };
     }
-    return { ok: false, reason: 'failed', error };
+    return { ok: false, reason: 'failed', errorName, error };
   }
 }
 

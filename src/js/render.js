@@ -19,7 +19,7 @@ import { GEMINI_MODELS, getGeminiApiKey, getGeminiModel, hasGeminiKey } from './
 import { formatPayoffDate, normalizeLoan, simulateAmortization, simulatePrepayment } from './finance.js';
 import { t, translateDom } from './i18n.js';
 import { hasBiometricEnabled, hasPinEnabled, saveThemePreference } from './security.js';
-import { state } from './state.js';
+import { AVATAR_TONES, FINANCIAL_GOALS, getProfileInitials, normalizeProfile, state } from './state.js';
 
 const PAGES = [
   ['overview', 'navOverview', 'navHomeShort', 'overview'],
@@ -28,6 +28,23 @@ const PAGES = [
   ['loans', 'navLoans', 'navLoansShort', 'loans'],
   ['bills', 'navBills', 'navBillsShort', 'bills']
 ];
+
+const GOAL_LABEL_KEYS = {
+  debt_free: 'goalDebtFree',
+  wealth_building: 'goalWealthBuilding',
+  home_purchase: 'goalHomePurchase',
+  emergency_fund: 'goalEmergencyFund',
+  retirement: 'goalRetirement'
+};
+
+const TONE_LABEL_KEYS = {
+  forest: 'toneForest',
+  emerald: 'toneEmerald',
+  teal: 'toneTeal',
+  slate: 'toneSlate',
+  amber: 'toneAmber',
+  plum: 'tonePlum'
+};
 
 export function renderApp(context = {}) {
   renderChrome();
@@ -40,6 +57,7 @@ export function renderApp(context = {}) {
     assets: () => renderAssets(context),
     loans: () => renderLoans(context.simStateMap, context),
     bills: () => renderBills(context),
+    profile: () => renderProfile(context),
     settings: () => renderSettings(context)
   };
   root.innerHTML = (renderers[page] || renderOverview)();
@@ -54,6 +72,7 @@ export function renderChrome() {
     assets: ['assetTitle', 'assetIntro'],
     loans: ['loanTitle', 'loanIntro'],
     bills: ['billsTitle', 'billsIntro'],
+    profile: ['profileTitle', 'profileIntro'],
     settings: ['settingsTitle', 'settingsIntro']
   };
   const [titleKey, descriptionKey] = pageMeta[currentPage] || pageMeta.overview;
@@ -77,6 +96,31 @@ export function renderChrome() {
         ${iconSvg(icon, 'nav-icon')}<span>${escapeHtml(t(shortKey))}</span>
       </button>
     `).join('');
+  }
+
+  const profile = normalizeProfile(state.profile);
+  const profileButton = document.getElementById('profileButton');
+  if (profileButton) {
+    profileButton.classList.toggle('is-active', currentPage === 'profile');
+    profileButton.setAttribute('aria-current', currentPage === 'profile' ? 'page' : 'false');
+    profileButton.setAttribute('aria-label', t('navProfile'));
+    profileButton.title = profile.fullName ? `${profile.fullName} · ${t('navProfile')}` : t('navProfile');
+  }
+  const avatarBadge = document.getElementById('headerAvatarBadge');
+  if (avatarBadge) {
+    avatarBadge.textContent = getProfileInitials(profile);
+    avatarBadge.className = `profile-pill-avatar avatar-tone-${profile.avatarColor}`;
+  }
+  const profileLabel = document.getElementById('headerProfileLabel');
+  if (profileLabel) {
+    const firstName = profile.fullName ? profile.fullName.split(/\s+/)[0] : '';
+    if (firstName) {
+      delete profileLabel.dataset.i18n;
+      profileLabel.textContent = firstName;
+    } else {
+      profileLabel.dataset.i18n = 'navProfile';
+      profileLabel.textContent = t('navProfile');
+    }
   }
 
   const guideButton = document.getElementById('guideButton');
@@ -105,7 +149,7 @@ export function renderChrome() {
 
   document.documentElement.dataset.theme = state.theme || 'light';
   saveThemePreference(state.theme || 'light');
-  const themeColors = { light: '#f5f7fa', dark: '#0b0e14', beige: '#f6f4ef' };
+  const themeColors = { light: '#1F5E3B', dark: '#0b0e14', beige: '#1F5E3B' };
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
   if (themeColorMeta) themeColorMeta.content = themeColors[state.theme] || themeColors.light;
   document.documentElement.classList.toggle('viewer-preview', state.viewerRole !== 'self');
@@ -697,6 +741,162 @@ function renderGroceryChecklist(bucket) {
   </div>`;
 }
 
+function pageBackBar() {
+  return `<div class="page-back-row">
+    <button type="button" class="page-back-btn" data-action="go-back" aria-label="${escapeHtml(t('backBtn'))}">
+      ${iconSvg('arrowLeft')}
+      <span>${escapeHtml(t('backBtn'))}</span>
+    </button>
+  </div>`;
+}
+
+function renderProfile() {
+  const profile = normalizeProfile(state.profile);
+  const totals = getTotals();
+  const initials = getProfileInitials(profile);
+  const displayName = profile.fullName || t('profileDefaultName');
+  const roleParts = [profile.occupation, profile.organization].filter(Boolean);
+  const roleLine = roleParts.join(' · ');
+  const goalLabel = t(GOAL_LABEL_KEYS[profile.financialGoal] || 'goalWealthBuilding');
+
+  const hasIncome = totals.monthlyInflow > 0;
+  const savingsRate = hasIncome ? (totals.netSaved / totals.monthlyInflow) * 100 : 0;
+  const targetPct = profile.savingsTargetPercent;
+  const rateDiff = savingsRate - targetPct;
+  const rateStatusClass = !hasIncome ? '' : rateDiff >= 0 ? 'is-positive' : 'is-negative';
+  const rateNote = !hasIncome
+    ? t('profileStatNoIncome')
+    : rateDiff >= 0
+      ? t('profileStatTargetMet', { diff: rateDiff.toFixed(1) })
+      : t('profileStatTargetGap', { diff: Math.abs(rateDiff).toFixed(1) });
+  const rateProgress = hasIncome ? Math.max(0, Math.min(100, Math.round(savingsRate))) : 0;
+
+  const foir = totals.foir;
+  const foirDisplay = !foir.valid ? t('foirNoIncome') : `${foir.percent.toFixed(1)}%`;
+  const foirStatusText = foir.status === 'healthy' ? t('foirHealthy') : foir.status === 'moderate' ? t('foirModerate') : t('foirHigh');
+
+  const goalOptions = FINANCIAL_GOALS.map(goal => `
+    <option value="${escapeHtml(goal)}" ${profile.financialGoal === goal ? 'selected' : ''}>${escapeHtml(t(GOAL_LABEL_KEYS[goal] || 'goalWealthBuilding'))}</option>
+  `).join('');
+
+  const toneSwatches = AVATAR_TONES.map(tone => `
+    <label class="avatar-tone-choice ${profile.avatarColor === tone ? 'is-selected' : ''}">
+      <input type="radio" name="avatarColor" value="${escapeHtml(tone)}" ${profile.avatarColor === tone ? 'checked' : ''} />
+      <span class="avatar-tone-dot avatar-tone-${escapeHtml(tone)}" aria-hidden="true"></span>
+      <span>${escapeHtml(t(TONE_LABEL_KEYS[tone] || 'toneForest'))}</span>
+    </label>
+  `).join('');
+
+  return `
+    ${pageBackBar()}
+    ${heading('navProfile', 'profileTitle', 'profileIntro', '')}
+    <div class="profile-stack">
+      <section class="profile-hero-card" aria-label="${escapeHtml(displayName)}">
+        <div class="profile-identity">
+          <div class="profile-avatar-lg avatar-tone-${escapeHtml(profile.avatarColor)}" aria-hidden="true">${escapeHtml(initials)}</div>
+          <div class="profile-identity-copy">
+            <h2>${escapeHtml(displayName)}</h2>
+            ${roleLine ? `<p class="profile-meta-line">${escapeHtml(roleLine)}</p>` : ''}
+            <div class="profile-badges-row">
+              <span class="profile-goal-pill">${iconSvg('target')} ${escapeHtml(goalLabel)}</span>
+              ${profile.city ? `<span class="profile-city-pill">${iconSvg('mapPin')} ${escapeHtml(profile.city)}</span>` : ''}
+            </div>
+          </div>
+        </div>
+
+        <div class="profile-stats-grid">
+          <div class="profile-stat-box">
+            <span>${escapeHtml(t('profileStatNetWorth'))}</span>
+            <strong class="money ${totals.netWorth < 0 ? 'is-negative' : ''}">${formatINR(totals.netWorth)}</strong>
+            <small>${escapeHtml(t('netWorthSub', { assets: formatINR(totals.combinedAssets), debt: formatINR(totals.totalDebt) }))}</small>
+          </div>
+          <div class="profile-stat-box">
+            <span>${escapeHtml(t('profileStatSavingsRate'))}</span>
+            <strong class="money ${rateStatusClass}">${hasIncome ? `${savingsRate.toFixed(1)}% / ${targetPct}%` : `— / ${targetPct}%`}</strong>
+            <progress class="progress-track profile-savings-bar" value="${rateProgress}" max="100" aria-label="${escapeHtml(t('profileStatSavingsRate'))}"></progress>
+            <small>${escapeHtml(rateNote)}</small>
+          </div>
+          <div class="profile-stat-box">
+            <span>${escapeHtml(t('foirLabel'))}</span>
+            <strong class="money foir-text-${foir.status}">${escapeHtml(foirDisplay)}</strong>
+            <small><span class="foir-pill foir-${foir.status}">${escapeHtml(foirStatusText)}</span></small>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-card settings-card">
+        <div class="settings-card-head">
+          <span class="settings-icon" aria-hidden="true">${iconSvg('edit')}</span>
+          <div>
+            <h2>${escapeHtml(t('profileEditHeading'))}</h2>
+            <p class="muted settings-sub">${escapeHtml(t('profileEditSub'))}</p>
+          </div>
+        </div>
+        <form class="profile-form" data-form="profile">
+          <div class="field-grid">
+            <label class="field-group">
+              <span>${escapeHtml(t('profileFullName'))}</span>
+              <input class="input" name="fullName" type="text" maxlength="80" autocomplete="name" value="${escapeHtml(profile.fullName)}" placeholder="${escapeHtml(t('profileFullNamePlaceholder'))}" />
+            </label>
+            <label class="field-group">
+              <span>${escapeHtml(t('profileOccupation'))}</span>
+              <input class="input" name="occupation" type="text" maxlength="80" value="${escapeHtml(profile.occupation)}" placeholder="${escapeHtml(t('profileOccupationPlaceholder'))}" />
+            </label>
+          </div>
+          <div class="field-grid">
+            <label class="field-group">
+              <span>${escapeHtml(t('profileOrganization'))}</span>
+              <input class="input" name="organization" type="text" maxlength="80" autocomplete="organization" value="${escapeHtml(profile.organization)}" placeholder="${escapeHtml(t('profileOrganizationPlaceholder'))}" />
+            </label>
+            <label class="field-group">
+              <span>${escapeHtml(t('profileCity'))}</span>
+              <input class="input" name="city" type="text" maxlength="80" value="${escapeHtml(profile.city)}" placeholder="${escapeHtml(t('profileCityPlaceholder'))}" />
+            </label>
+          </div>
+          <div class="field-grid">
+            <label class="field-group">
+              <span>${escapeHtml(t('profileGoal'))}</span>
+              <select class="input" name="financialGoal">${goalOptions}</select>
+            </label>
+            <label class="field-group">
+              <span>${escapeHtml(t('profileSavingsTarget'))}<small>${escapeHtml(t('profileSavingsTargetHint'))}</small></span>
+              <input class="input money-input" name="savingsTargetPercent" type="number" min="0" max="100" step="1" inputmode="numeric" value="${targetPct}" />
+            </label>
+          </div>
+          <div class="field-group">
+            <span>${escapeHtml(t('profileAvatarInitials'))}<small>${escapeHtml(t('profileAvatarInitialsHint'))}</small></span>
+            <input class="input" name="avatarInitials" type="text" maxlength="3" value="${escapeHtml(profile.avatarInitials)}" placeholder="${escapeHtml(initials)}" />
+          </div>
+          <div class="field-group">
+            <span>${escapeHtml(t('profileAvatarColor'))}</span>
+            <div class="avatar-tone-grid" role="radiogroup" aria-label="${escapeHtml(t('profileAvatarColor'))}">${toneSwatches}</div>
+          </div>
+          <div class="profile-actions-row">
+            <button class="button button-primary" type="submit">${iconSvg('check')} ${escapeHtml(t('profileSaveBtn'))}</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="section-card settings-card">
+        <div class="settings-card-head">
+          <span class="settings-icon" aria-hidden="true">${iconSvg('groups')}</span>
+          <div><h2>${escapeHtml(t('profileQuickLinks'))}</h2></div>
+        </div>
+        <div class="profile-quick-links">
+          <button class="settings-link-row" type="button" data-action="go-manage-circles">
+            <span>${iconSvg('groups')} ${escapeHtml(t('profileManageCircles'))}</span>
+            ${iconSvg('chevronRight')}
+          </button>
+          <button class="settings-link-row" type="button" data-page="settings">
+            <span>${iconSvg('settings')} ${escapeHtml(t('profileOpenSettings'))}</span>
+            ${iconSvg('chevronRight')}
+          </button>
+        </div>
+      </section>
+    </div>
+  `;
+}
+
 function renderSettings(context = {}) {
   const pinScope = context.pinScope || 'demo';
   const pinEnabled = hasPinEnabled(pinScope);
@@ -721,6 +921,7 @@ function renderSettings(context = {}) {
   ];
 
   return `
+    ${pageBackBar()}
     ${heading('navSettings', 'settingsTitle', 'settingsIntro', '')}
     <div class="settings-stack">
       <section class="section-card settings-card">
@@ -729,6 +930,12 @@ function renderSettings(context = {}) {
           <div><h2>${escapeHtml(t('settingsAccount'))}</h2></div>
         </div>
         <div id="cloudPanel"><p class="muted">${escapeHtml(t('demoSessionNote'))}</p></div>
+        <div class="settings-link-list">
+          <button class="settings-link-row" type="button" data-page="profile">
+            <span>${iconSvg('person')} ${escapeHtml(t('settingsProfileLink'))}</span>
+            ${iconSvg('chevronRight')}
+          </button>
+        </div>
       </section>
 
       <section class="section-card settings-card">
@@ -819,7 +1026,7 @@ function renderSettings(context = {}) {
         <p class="muted settings-footnote">${escapeHtml(t('pinDeviceNote'))}</p>
       </section>
 
-      <section class="section-card settings-card">
+      <section class="section-card settings-card" id="settingsGroupsSection">
         <div class="settings-card-head">
           <span class="settings-icon" aria-hidden="true">${iconSvg('groups')}</span>
           <div><h2>${escapeHtml(t('settingsGroups'))}</h2><p class="muted settings-sub">${escapeHtml(t('peopleIntro'))}</p></div>

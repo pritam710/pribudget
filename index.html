@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f5f7fa" />
+    <meta name="theme-color" content="#1F5E3B" />
     <meta name="description" content="PriBudget — a clean, mobile-first personal finance ledger for income, assets, loans, bills, and monthly history." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://pritam710.github.io/pribudget/" />
@@ -96,6 +96,10 @@
           </div>
 
           <div class="header-actions">
+            <button class="profile-pill" id="profileButton" type="button" data-page="profile" aria-label="Profile" data-i18n-aria="navProfile" title="Profile" data-i18n-title="navProfile">
+              <span class="profile-pill-avatar avatar-tone-forest" id="headerAvatarBadge" aria-hidden="true">PB</span>
+              <span class="profile-pill-label" id="headerProfileLabel" data-i18n="navProfile">Profile</span>
+            </button>
             <button class="icon-button header-icon-btn" id="guideButton" type="button" data-action="open-guide" aria-label="App Guide" data-i18n-aria="guideOpen" title="App Guide" data-i18n-title="guideOpen">
               <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
             </button>

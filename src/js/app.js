@@ -67,7 +67,7 @@ import {
   verifyBiometricForScope,
   verifyPinForScope
 } from './security.js';
-import { createPrivateStarterState, DEFAULT_STATE, hydrateState, state, stateSnapshot } from './state.js';
+import { createPrivateStarterState, DEFAULT_STATE, hydrateState, normalizeProfile, state, stateSnapshot } from './state.js';
 
 const dialog = document.getElementById('appDialog');
 const dialogContent = document.getElementById('dialogContent');
@@ -82,6 +82,7 @@ const pinUnlockError = document.getElementById('pinUnlockError');
 const biometricUnlockBtn = document.getElementById('biometricUnlockBtn');
 const biometricDivider = document.getElementById('biometricDivider');
 
+const VALID_PAGES = ['overview', 'incomes', 'assets', 'loans', 'bills', 'profile', 'settings'];
 let activeDialog = null;
 let accessDraft = null;
 let toastTimeout;
@@ -91,6 +92,9 @@ let pinVerifying = false;
 let biometricSupported = false;
 let biometricBusy = false;
 let guideStep = 0;
+let isHandlingPopstate = false;
+let suppressPopstateCount = 0;
+let hasInitializedHistory = false;
 const loanSimState = new Map();
 
 let deferredInstallPrompt = null;
@@ -168,6 +172,72 @@ function updatePinDots() {
   }
 }
 
+function getBiometricErrorMessage(error, isUnlock = false) {
+  const errName = error?.errorName || error?.name || error?.code || 'Error';
+  if (errName === 'NotAllowedError' || errName === 'AbortError') {
+    return t('biometricErrCancelled');
+  }
+  if (errName === 'ConstraintError') {
+    return t('biometricErrScreenLock');
+  }
+  if (errName === 'NotSupportedError' || errName === 'BIOMETRIC_UNAVAILABLE' || error?.code === 'BIOMETRIC_UNAVAILABLE') {
+    return t('biometricErrBrowser');
+  }
+  if (errName === 'SecurityError') {
+    return t('biometricErrSecurity');
+  }
+  if (errName === 'InvalidStateError') {
+    return t('biometricErrExists');
+  }
+  return t(isUnlock ? 'biometricVerifyErr' : 'biometricErrGeneric', { error: errName });
+}
+
+function pageHashUrl(page) {
+  const safePage = VALID_PAGES.includes(page) ? page : 'overview';
+  return `${location.pathname}${location.search}#${safePage}`;
+}
+
+function parseHashPage() {
+  const raw = location.hash.replace(/^#/, '').trim().toLowerCase();
+  return VALID_PAGES.includes(raw) ? raw : null;
+}
+
+function initHistoryState() {
+  if (hasInitializedHistory) return;
+  const fromHash = parseHashPage();
+  const initialPage = fromHash || (VALID_PAGES.includes(state.activePage) ? state.activePage : 'overview');
+  if (initialPage === 'overview') {
+    history.replaceState({ page: 'overview', modal: null }, '', pageHashUrl('overview'));
+  } else {
+    history.replaceState({ page: 'overview', modal: null }, '', pageHashUrl('overview'));
+    history.pushState({ page: initialPage, modal: null }, '', pageHashUrl(initialPage));
+  }
+  state.activePage = initialPage;
+  hasInitializedHistory = true;
+}
+
+function pushModalHistory(modalName) {
+  if (!hasInitializedHistory || isHandlingPopstate) return;
+  if (history.state?.modal === modalName) return;
+  history.pushState({ page: state.activePage || 'overview', modal: modalName }, '', pageHashUrl(state.activePage || 'overview'));
+}
+
+function popModalHistoryIfActive(modalName, navigateTo = null) {
+  if (!hasInitializedHistory) return false;
+  if (navigateTo) {
+    if (history.state?.modal === modalName) {
+      history.replaceState({ page: navigateTo, modal: null }, '', pageHashUrl(navigateTo));
+    }
+    return false;
+  }
+  if (!isHandlingPopstate && history.state?.modal === modalName) {
+    suppressPopstateCount += 1;
+    history.back();
+    return true;
+  }
+  return false;
+}
+
 async function attemptBiometricUnlock(silent = false) {
   if (biometricBusy || pinOverlay.hidden) return;
   const scope = getPinScope();
@@ -184,7 +254,7 @@ async function attemptBiometricUnlock(silent = false) {
       refresh();
       maybeOpenFirstTimeGuide();
     } else if (!silent && res.reason !== 'cancelled') {
-      pinUnlockError.textContent = t('biometricFailed');
+      pinUnlockError.textContent = getBiometricErrorMessage(res, true);
       pinUnlockError.hidden = false;
     }
   } finally {
@@ -229,14 +299,19 @@ function hidePinLock() {
 function openGuideModal(step = 0) {
   guideStep = Math.max(0, Math.min(2, Number(step) || 0));
   if (!guideDialog || !guideDialogContent) return;
+  const wasOpen = guideDialog.open;
   guideDialogContent.innerHTML = renderGuideDialogHtml(guideStep);
   translateDom(guideDialogContent);
-  if (!guideDialog.open) guideDialog.showModal();
+  if (!wasOpen) {
+    guideDialog.showModal();
+    pushModalHistory('guide');
+  }
 }
 
-function closeGuideModal(markSeen = true) {
+function closeGuideModal(markSeen = true, options = {}) {
   if (markSeen) markOnboardingSeen(getPinScope());
   if (guideDialog?.open) guideDialog.close();
+  popModalHistoryIfActive('guide', options.navigateTo || null);
 }
 
 function maybeOpenFirstTimeGuide() {
@@ -253,6 +328,10 @@ function maybeOpenFirstTimeGuide() {
 function activateApp(mode, authType = 'demo') {
   cloud.mode = mode;
   cloud.authType = authType;
+  if (cloud.user?.fullName && !state.profile?.fullName) {
+    state.profile = normalizeProfile({ ...state.profile, fullName: cloud.user.fullName });
+  }
+  initHistoryState();
   document.getElementById('authBoot').hidden = true;
   const scope = getPinScope();
   if (hasPinEnabled(scope) && !isPinUnlocked(scope)) {
@@ -268,6 +347,7 @@ function activateApp(mode, authType = 'demo') {
 function validateHydratedState() {
   if (!['en', 'hi', 'mr'].includes(state.language)) state.language = getSavedLanguage();
   if (!['light', 'dark', 'beige'].includes(state.theme)) state.theme = getSavedTheme();
+  state.profile = normalizeProfile(state.profile);
   setLanguage(state.language);
   document.documentElement.dataset.theme = state.theme;
 }
@@ -298,16 +378,21 @@ function formatDateLabel(date = new Date()) {
 }
 
 function openDialog(type, context = {}) {
+  const wasOpen = dialog.open;
   activeDialog = { type, ...context };
   drawDialog();
-  if (!dialog.open) dialog.showModal();
+  if (!wasOpen) {
+    dialog.showModal();
+    pushModalHistory('dialog');
+  }
   if (type === 'loan') syncLoanDialogPreview();
 }
 
-function closeDialog() {
+function closeDialog(options = {}) {
   if (dialog.open) dialog.close();
   activeDialog = null;
   accessDraft = null;
+  popModalHistoryIfActive('dialog', options.navigateTo || null);
 }
 
 function drawDialog() {
@@ -978,8 +1063,25 @@ async function handlePinDigitInput(digit) {
   }
 }
 
+function saveProfileForm(form) {
+  const values = new FormData(form);
+  state.profile = normalizeProfile({
+    fullName: values.get('fullName'),
+    occupation: values.get('occupation'),
+    organization: values.get('organization'),
+    city: values.get('city'),
+    financialGoal: values.get('financialGoal'),
+    savingsTargetPercent: values.get('savingsTargetPercent'),
+    avatarInitials: values.get('avatarInitials'),
+    avatarColor: values.get('avatarColor')
+  });
+  persist();
+  showToast(t('profileSavedToast'));
+}
+
 function handleFormSubmit(form) {
   const formType = form.dataset.form;
+  if (formType === 'profile') return saveProfileForm(form);
   if (formType === 'gemini-key') {
     const values = new FormData(form);
     saveGeminiApiKey(values.get('apiKey'));
@@ -1100,8 +1202,18 @@ function refresh() {
   renderCloudPanel();
 }
 
-function setPage(page) {
-  state.activePage = page;
+function setPage(page, options = {}) {
+  const { push = true, replace = false } = options;
+  const targetPage = VALID_PAGES.includes(page) ? page : 'overview';
+  const prevPage = state.activePage;
+  state.activePage = targetPage;
+  if (hasInitializedHistory && !isHandlingPopstate) {
+    if (replace) {
+      history.replaceState({ page: targetPage, modal: null }, '', pageHashUrl(targetPage));
+    } else if (push && targetPage !== prevPage) {
+      history.pushState({ page: targetPage, modal: null }, '', pageHashUrl(targetPage));
+    }
+  }
   persist();
   document.getElementById('appContent')?.focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1122,7 +1234,28 @@ function setLanguagePreference(language) {
 }
 
 function handleAction(action, target) {
+  if (action === 'go-back') {
+    if (dialog.open) return closeDialog();
+    if (aiDialog?.open) return closeAiDrawer();
+    if (guideDialog?.open) return closeGuideModal(true);
+    if (state.activePage !== 'overview') {
+      if (window.history.length > 1 && history.state?.page === state.activePage) {
+        window.history.back();
+      } else {
+        setPage('overview', { replace: true });
+      }
+    }
+    return;
+  }
   if (action === 'go-settings') return setPage('settings');
+  if (action === 'go-profile') return setPage('profile');
+  if (action === 'go-manage-circles') {
+    setPage('settings');
+    requestAnimationFrame(() => {
+      document.getElementById('settingsGroupsSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return;
+  }
   if (action === 'add-income') return openDialog('income');
   if (action === 'edit-income') return openDialog('income', { item: findItem('incomes', target.dataset.id) });
   if (action === 'add-property') return openDialog('property');
@@ -1173,7 +1306,7 @@ function handleAction(action, target) {
     updateLoanSimulatorDom(id);
     return;
   }
-  if (action === 'preview-role') { state.viewerRole = target.dataset.role; state.activePage = 'overview'; persist(); return; }
+  if (action === 'preview-role') { state.viewerRole = target.dataset.role; return setPage('overview'); }
   if (action === 'admin-view') { state.viewerRole = 'self'; persist(); return; }
   if (action === 'text-size') { state.largeText = !state.largeText; persist(); return; }
   if (action === 'legal-modal') return openDialog('legal', { legal: target.dataset.legal || 'privacy' });
@@ -1193,7 +1326,7 @@ function handleAction(action, target) {
     renderAiDrawer();
     return;
   }
-  if (action === 'ai-go-settings') { closeAiDrawer(); return setPage('settings'); }
+  if (action === 'ai-go-settings') { closeAiDrawer({ navigateTo: 'settings' }); return setPage('settings', { push: false }); }
   if (action === 'ai-prompt-chip') {
     const prompt = target.dataset.prompt || '';
     if (prompt) runAiPromptAndRender(prompt);
@@ -1300,8 +1433,8 @@ function handleAction(action, target) {
   }
   if (action === 'guide-jump') {
     const dest = target.dataset.pageTarget;
-    closeGuideModal(true);
-    if (dest) setPage(dest);
+    closeGuideModal(true, { navigateTo: dest || null });
+    if (dest) setPage(dest, { push: false });
     return;
   }
   if (action === 'dismiss-tip') {
@@ -1440,15 +1573,20 @@ async function handleTestGeminiKey() {
 }
 
 function openAiDrawer() {
+  const wasOpen = Boolean(aiDialog?.open);
   renderAiDrawer();
-  if (aiDialog && !aiDialog.open) aiDialog.showModal();
+  if (aiDialog && !wasOpen) {
+    aiDialog.showModal();
+    pushModalHistory('ai');
+  }
   if (aiState.tab === 'chat') {
     document.getElementById('aiPromptInput')?.focus();
   }
 }
 
-function closeAiDrawer() {
+function closeAiDrawer(options = {}) {
   if (aiDialog?.open) aiDialog.close();
+  popModalHistoryIfActive('ai', options.navigateTo || null);
 }
 
 function renderAiDrawer() {
@@ -1935,6 +2073,13 @@ document.addEventListener('change', event => {
     if (item) { item.checked = target.checked; persist(); }
     return;
   }
+  if (target.matches('input[name="avatarColor"]')) {
+    const group = target.closest('.avatar-tone-grid');
+    group?.querySelectorAll('.avatar-tone-choice').forEach(label => {
+      label.classList.toggle('is-selected', label.contains(target));
+    });
+    return;
+  }
   if (target.id === 'viewerSelect') { state.viewerRole = target.value; persist(); return; }
   if (target.matches('[data-access-private], [data-access-group], [data-access-member]')) { updateAccessDraft(target); return; }
   if (target.matches('[data-action="edit-value"]')) setAmount(target.dataset.collection, target.dataset.id, target.dataset.field, target.value);
@@ -1988,7 +2133,12 @@ document.addEventListener('submit', event => {
 dialog.addEventListener('click', event => {
   if (event.target === dialog) closeDialog();
 });
+dialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeDialog();
+});
 dialog.addEventListener('close', () => { if (!dialog.open) { activeDialog = null; accessDraft = null; } });
+
 async function handleToggleBiometric() {
   const scope = getPinScope();
   if (hasBiometricEnabled(scope)) {
@@ -1998,25 +2148,65 @@ async function handleToggleBiometric() {
     return;
   }
   try {
-    await enableBiometricForScope(scope, cloud.user?.email || 'PriBudget User');
+    const displayName = state.profile?.fullName || cloud.user?.email || 'PriBudget User';
+    await enableBiometricForScope(scope, displayName);
     refresh();
     showToast(t('biometricEnabledToast'));
   } catch (error) {
-    if (error?.name === 'NotAllowedError' || error?.name === 'AbortError') {
-      return;
-    }
-    showToast(t(error?.code === 'BIOMETRIC_UNAVAILABLE' ? 'biometricUnsupportedNote' : 'biometricSetupFailed'), true);
+    showToast(getBiometricErrorMessage(error, false), true);
   }
 }
 
 aiDialog?.addEventListener('click', event => {
   if (event.target === aiDialog) closeAiDrawer();
 });
+aiDialog?.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeAiDrawer();
+});
 guideDialog?.addEventListener('click', event => {
   if (event.target === guideDialog) closeGuideModal(true);
 });
+guideDialog?.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeGuideModal(true);
+});
 guideDialog?.addEventListener('close', () => {
   markOnboardingSeen(getPinScope());
+});
+
+window.addEventListener('popstate', event => {
+  if (suppressPopstateCount > 0) {
+    suppressPopstateCount -= 1;
+    return;
+  }
+  isHandlingPopstate = true;
+  try {
+    const targetModal = event.state?.modal || null;
+    if (guideDialog?.open && targetModal !== 'guide') {
+      markOnboardingSeen(getPinScope());
+      guideDialog.close();
+      return;
+    }
+    if (aiDialog?.open && targetModal !== 'ai') {
+      aiDialog.close();
+      return;
+    }
+    if (dialog.open && targetModal !== 'dialog') {
+      dialog.close();
+      activeDialog = null;
+      accessDraft = null;
+      return;
+    }
+    const targetPage = VALID_PAGES.includes(event.state?.page)
+      ? event.state.page
+      : (parseHashPage() || 'overview');
+    if (targetPage !== state.activePage) {
+      setPage(targetPage, { push: false });
+    }
+  } finally {
+    isHandlingPopstate = false;
+  }
 });
 
 window.addEventListener('beforeinstallprompt', event => {
