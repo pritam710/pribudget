@@ -1,5 +1,20 @@
 import { escapeHtml, formatINR, getTotals, iconSvg, itemAccess, itemDisplayName, monthlyIncome } from './access.js';
 import {
+  buildLedgerCsvExport,
+  clearGeminiApiKey,
+  enhanceParsedTransactionsWithGemini,
+  getGeminiApiKey,
+  getGeminiModel,
+  hasGeminiKey,
+  parseBankCsv,
+  parseBankSmsText,
+  runAiAssistantPrompt,
+  saveGeminiApiKey,
+  saveGeminiModel,
+  testGeminiApiKey,
+  validateBackupPayload
+} from './ai.js';
+import {
   getAuthMode,
   getCloudUser,
   getPersistentSessionUser,
@@ -20,7 +35,14 @@ import {
 } from './finance.js';
 import { setLanguage, t, translateDom } from './i18n.js';
 import { renderLegalDialog } from './legal.js';
-import { renderApp, renderScheduleRowsHtml, renderSimulatorResultsHtml } from './render.js';
+import {
+  renderAiDrawerHtml,
+  renderAiImportPreviewHtml,
+  renderAiMessagesHtml,
+  renderApp,
+  renderScheduleRowsHtml,
+  renderSimulatorResultsHtml
+} from './render.js';
 import {
   clearPinUnlocked,
   getSavedLanguage,
@@ -38,6 +60,8 @@ import { createPrivateStarterState, DEFAULT_STATE, hydrateState, state, stateSna
 
 const dialog = document.getElementById('appDialog');
 const dialogContent = document.getElementById('dialogContent');
+const aiDialog = document.getElementById('aiDialog');
+const aiDialogContent = document.getElementById('aiDialogContent');
 const pinOverlay = document.getElementById('pinLockOverlay');
 const pinDots = document.getElementById('pinDots');
 const pinUnlockError = document.getElementById('pinUnlockError');
@@ -48,6 +72,22 @@ let toastTimeout;
 let pinEntryBuffer = '';
 let pinVerifying = false;
 const loanSimState = new Map();
+
+let deferredInstallPrompt = null;
+let swRegistration = null;
+let waitingServiceWorker = null;
+let pendingRestoreData = null;
+
+const INSTALL_DISMISSED_KEY = 'pribudget_install_dismissed_v1';
+const aiState = {
+  tab: 'chat',
+  messages: [],
+  importItems: [],
+  hasSearchedImport: false,
+  smsDraft: '',
+  enhanceWithGemini: false,
+  busy: false
+};
 
 const cloud = { configured: isCloudConfigured(), status: 'local', user: null, detail: '', mode: 'boot', authType: 'demo' };
 
@@ -60,12 +100,34 @@ const ASSET_ICON_MAP = {
   other: 'record'
 };
 
+function isStandaloneMode() {
+  return window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
+}
+
+function isIosSafari() {
+  const ua = navigator.userAgent || '';
+  return /iphone|ipad|ipod/i.test(ua) && /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua);
+}
+
+function getPwaHint() {
+  if (isStandaloneMode()) return t('pwaInstalled');
+  if (isIosSafari()) return t('pwaIosHint');
+  return t('pwaBrowserHint');
+}
+
 function getPinScope() {
   return cloud.user?.id || 'demo';
 }
 
 function renderContext() {
-  return { mode: cloud.mode, authType: cloud.authType, user: cloud.user, pinScope: getPinScope(), simStateMap: loanSimState };
+  return {
+    mode: cloud.mode,
+    authType: cloud.authType,
+    user: cloud.user,
+    pinScope: getPinScope(),
+    simStateMap: loanSimState,
+    pwaHint: getPwaHint()
+  };
 }
 
 function updatePinDots() {
@@ -160,6 +222,7 @@ function drawDialog() {
   else if (type === 'expense') dialogContent.innerHTML = renderExpenseDialog(activeDialog.item);
   else if (type === 'part-payment') dialogContent.innerHTML = renderPartPaymentDialog(activeDialog.item);
   else if (type === 'confirm-delete') dialogContent.innerHTML = renderConfirmDeleteDialog();
+  else if (type === 'confirm-restore') dialogContent.innerHTML = renderConfirmRestoreDialog();
   else if (type === 'access') dialogContent.innerHTML = renderAccessDialog();
   else if (type === 'legal') dialogContent.innerHTML = renderLegalDialog(activeDialog.legal || 'privacy');
   else return;
@@ -357,6 +420,21 @@ function renderConfirmDeleteDialog() {
     <div class="dialog-actions">
       <button class="button button-quiet" type="button" data-action="close-dialog">${escapeHtml(t('cancel'))}</button>
       <button class="button button-danger" type="button" data-action="confirm-delete-now">${iconSvg('trash')} ${escapeHtml(t('delete'))}</button>
+    </div>
+  </div>`;
+}
+
+function renderConfirmRestoreDialog() {
+  const counts = activeDialog?.counts || { loans: 0, assets: 0, incomes: 0, bills: 0, expenses: 0 };
+  return `<div class="dialog-body">
+    <div class="dialog-head">
+      <div><p class="eyebrow">${escapeHtml(t('appName'))}</p><h2>${escapeHtml(t('importJsonTitle'))}</h2></div>
+      <button class="icon-button" type="button" data-action="close-dialog" aria-label="${escapeHtml(t('cancel'))}">×</button>
+    </div>
+    <p class="confirm-copy">${escapeHtml(t('importJsonMessage', counts))}</p>
+    <div class="dialog-actions">
+      <button class="button button-quiet" type="button" data-action="close-dialog">${escapeHtml(t('cancel'))}</button>
+      <button class="button button-primary" type="button" data-action="confirm-restore-now">${iconSvg('upload')} ${escapeHtml(t('importJsonConfirm'))}</button>
     </div>
   </div>`;
 }
@@ -743,6 +821,20 @@ async function handlePinDigitInput(digit) {
 
 function handleFormSubmit(form) {
   const formType = form.dataset.form;
+  if (formType === 'gemini-key') {
+    const values = new FormData(form);
+    saveGeminiApiKey(values.get('apiKey'));
+    saveGeminiModel(values.get('model'));
+    refresh();
+    showToast(hasGeminiKey() ? t('aiKeySaved') : t('aiKeyCleared'));
+    return;
+  }
+  if (formType === 'ai-prompt') {
+    const values = new FormData(form);
+    const prompt = String(values.get('prompt') || '').trim();
+    if (prompt) runAiPromptAndRender(prompt);
+    return;
+  }
   if (formType === 'income') return saveIncomeForm(form);
   if (formType === 'property') return savePropertyForm(form);
   if (formType === 'loan') return saveLoanForm(form);
@@ -923,7 +1015,77 @@ function handleAction(action, target) {
   if (action === 'text-size') { state.largeText = !state.largeText; persist(); return; }
   if (action === 'legal-modal') return openDialog('legal', { legal: target.dataset.legal || 'privacy' });
   if (action === 'backup') return downloadBackup();
+  if (action === 'export-csv') return downloadCsvExport();
+  if (action === 'trigger-json-import') return document.getElementById('jsonImportInput')?.click();
+  if (action === 'confirm-restore-now') return applyJsonRestore();
   if (action === 'reset') return resetLedger();
+  if (action === 'open-ai') return openAiDrawer();
+  if (action === 'close-ai') return closeAiDrawer();
+  if (action === 'ai-tab') {
+    if (aiState.tab === 'import') {
+      const smsEl = document.getElementById('aiSmsInput');
+      if (smsEl) aiState.smsDraft = smsEl.value;
+    }
+    aiState.tab = target.dataset.tab === 'import' ? 'import' : 'chat';
+    renderAiDrawer();
+    return;
+  }
+  if (action === 'ai-go-settings') { closeAiDrawer(); return setPage('settings'); }
+  if (action === 'ai-prompt-chip') {
+    const prompt = target.dataset.prompt || '';
+    if (prompt) runAiPromptAndRender(prompt);
+    return;
+  }
+  if (action === 'ai-confirm') return confirmAiProposal(Number(target.dataset.index));
+  if (action === 'ai-cancel') return cancelAiProposal(Number(target.dataset.index));
+  if (action === 'ai-sample-sms') {
+    const sample = [
+      'Dear Customer, A/C XX4321 debited by Rs. 1,450.00 on 22-12-26 at DMart Groceries via UPI. Ref 435190.',
+      'HDFC Bank: Rs. 13,727.00 debited from A/c XX8810 towards Example National Bank Home Loan EMI on 05-12-26.',
+      'ICICI Bank: Your electricity bill of INR 1,920.00 paid to MSEDCL Power on 18-12-26.',
+      'SBI Alert: Your A/C XX4321 is credited with Rs. 55,000.00 on 01-12-26 Info: Monthly Salary.'
+    ].join('\n\n');
+    aiState.smsDraft = sample;
+    const smsEl = document.getElementById('aiSmsInput');
+    if (smsEl) smsEl.value = sample;
+    return;
+  }
+  if (action === 'ai-parse-sms') return handleParseSmsClick();
+  if (action === 'ai-trigger-csv') return document.getElementById('aiCsvInput')?.click();
+  if (action === 'ai-import-select-all') {
+    aiState.importItems.forEach(item => { item.selected = true; });
+    updateAiImportPreviewDom();
+    return;
+  }
+  if (action === 'ai-import-clear-all') {
+    aiState.importItems.forEach(item => { item.selected = false; });
+    updateAiImportPreviewDom();
+    return;
+  }
+  if (action === 'ai-import-commit') return commitImportedTransactions();
+  if (action === 'test-gemini-key') return handleTestGeminiKey();
+  if (action === 'clear-gemini-key') {
+    clearGeminiApiKey();
+    refresh();
+    showToast(t('aiKeyCleared'));
+    return;
+  }
+  if (action === 'install-pwa') return handleInstallPwa();
+  if (action === 'dismiss-install-banner') {
+    localStorage.setItem(INSTALL_DISMISSED_KEY, '1');
+    const banner = document.getElementById('installBanner');
+    if (banner) banner.hidden = true;
+    return;
+  }
+  if (action === 'check-sw-update') return handleCheckSwUpdate();
+  if (action === 'apply-sw-update') {
+    if (waitingServiceWorker) {
+      waitingServiceWorker.postMessage({ type: 'SKIP_WAITING' });
+    } else {
+      location.reload();
+    }
+    return;
+  }
   if (action === 'cloud-signout') return signOut();
   if (action === 'forgot-pin-logout') return signOut(true);
   if (action === 'lock-now') {
@@ -946,6 +1108,7 @@ function handleAction(action, target) {
 }
 
 function downloadBackup() {
+  // Never export Gemini API key or Quick PIN (stored separately in localStorage)
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -954,6 +1117,462 @@ function downloadBackup() {
   anchor.click();
   URL.revokeObjectURL(url);
   showToast(t('backupSuccess'));
+}
+
+function downloadCsvExport() {
+  const csv = buildLedgerCsvExport();
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'pribudget-export.csv';
+  anchor.click();
+  URL.revokeObjectURL(url);
+  showToast(t('csvExported'));
+}
+
+async function handleJsonBackupFile(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const check = validateBackupPayload(parsed);
+    if (!check.valid) {
+      showToast(t('importJsonInvalid', { error: check.error }), true);
+      return;
+    }
+    pendingRestoreData = parsed;
+    openDialog('confirm-restore', { counts: check.counts });
+  } catch (error) {
+    showToast(t('importJsonInvalid', { error: error.message || 'Malformed JSON' }), true);
+  }
+}
+
+function applyJsonRestore() {
+  if (!pendingRestoreData) return;
+  const restored = pendingRestoreData;
+  pendingRestoreData = null;
+  hydrateState(restored);
+  validateHydratedState();
+  loanSimState.clear();
+  state.updatedAt = new Date().toISOString();
+  saveState(stateSnapshot());
+  closeDialog();
+  refresh();
+  showToast(t('importJsonSuccess'));
+}
+
+async function handleInstallPwa() {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice;
+    if (choice?.outcome === 'accepted') {
+      const banner = document.getElementById('installBanner');
+      if (banner) banner.hidden = true;
+    }
+    deferredInstallPrompt = null;
+    return;
+  }
+  showToast(getPwaHint());
+}
+
+async function handleCheckSwUpdate() {
+  if (!swRegistration) {
+    showToast(t('swUpToDate'));
+    return;
+  }
+  try {
+    await swRegistration.update();
+    if (swRegistration.waiting) {
+      showUpdateBanner(swRegistration.waiting);
+    } else {
+      showToast(t('swUpToDate'));
+    }
+  } catch {
+    showToast(t('swUpToDate'));
+  }
+}
+
+async function handleTestGeminiKey() {
+  const input = document.getElementById('geminiKeyInput');
+  const modelSelect = document.getElementById('geminiModelSelect');
+  const statusEl = document.getElementById('geminiTestStatus');
+  const candidate = (input?.value || getGeminiApiKey()).trim();
+  const model = modelSelect?.value || getGeminiModel();
+  if (!candidate) {
+    if (statusEl) {
+      statusEl.textContent = t('aiKeyStatusEmpty');
+      statusEl.className = 'settings-test-status is-error';
+      statusEl.hidden = false;
+    }
+    return;
+  }
+  if (statusEl) {
+    statusEl.textContent = t('aiKeyTesting');
+    statusEl.className = 'settings-test-status';
+    statusEl.hidden = false;
+  }
+  const res = await testGeminiApiKey(candidate, model);
+  if (!statusEl) return;
+  if (res.ok) {
+    statusEl.textContent = t('aiKeyTestOk', { ms: res.latencyMs });
+    statusEl.className = 'settings-test-status is-ok';
+  } else {
+    statusEl.textContent = t('aiKeyTestFail', { msg: res.message });
+    statusEl.className = 'settings-test-status is-error';
+  }
+}
+
+function openAiDrawer() {
+  renderAiDrawer();
+  if (aiDialog && !aiDialog.open) aiDialog.showModal();
+  if (aiState.tab === 'chat') {
+    document.getElementById('aiPromptInput')?.focus();
+  }
+}
+
+function closeAiDrawer() {
+  if (aiDialog?.open) aiDialog.close();
+}
+
+function renderAiDrawer() {
+  if (!aiDialogContent) return;
+  aiDialogContent.innerHTML = renderAiDrawerHtml(aiState);
+  translateDom(aiDialogContent);
+  const chatScroll = document.getElementById('aiMessages');
+  if (chatScroll) chatScroll.scrollTop = chatScroll.scrollHeight;
+}
+
+function updateAiImportPreviewDom() {
+  const container = document.getElementById('aiImportPreview');
+  if (container) {
+    container.innerHTML = aiState.hasSearchedImport ? renderAiImportPreviewHtml(aiState.importItems) : '';
+  }
+}
+
+async function runAiPromptAndRender(promptText) {
+  if (aiState.busy) return;
+  const cleaned = String(promptText || '').trim();
+  if (!cleaned) return;
+  aiState.messages.push({ role: 'user', text: cleaned });
+  aiState.busy = true;
+  renderAiDrawer();
+  const chatScroll = document.getElementById('aiMessages');
+  if (chatScroll) {
+    const loader = document.createElement('div');
+    loader.className = 'ai-bubble ai-bubble-assistant ai-loading';
+    loader.textContent = t('aiThinking');
+    chatScroll.appendChild(loader);
+    chatScroll.scrollTop = chatScroll.scrollHeight;
+  }
+  try {
+    const proposal = await runAiAssistantPrompt(cleaned);
+    aiState.messages.push({
+      role: 'assistant',
+      source: proposal.source || (hasGeminiKey() ? 'gemini' : 'offline'),
+      proposal,
+      status: proposal.action === 'answer_question' ? 'answered' : 'pending'
+    });
+  } catch (error) {
+    aiState.messages.push({
+      role: 'assistant',
+      source: 'offline',
+      proposal: {
+        action: 'answer_question',
+        summary: 'Assistant error',
+        answer: error?.message || t('authFailed')
+      },
+      status: 'answered'
+    });
+  } finally {
+    aiState.busy = false;
+    renderAiDrawer();
+  }
+}
+
+function matchItemByProposal(collection, proposal) {
+  if (proposal.targetId) {
+    const byId = findItem(collection, proposal.targetId);
+    if (byId) return byId;
+  }
+  const needle = String(proposal.matchName || proposal.fields?.title || proposal.fields?.name || '').trim().toLowerCase();
+  if (!needle) return null;
+  const list = state[collection] || [];
+  return list.find(i => itemDisplayName(i).toLowerCase() === needle)
+    || list.find(i => itemDisplayName(i).toLowerCase().includes(needle) || needle.includes(itemDisplayName(i).toLowerCase()))
+    || null;
+}
+
+function confirmAiProposal(index) {
+  const msg = aiState.messages[index];
+  if (!msg || msg.status !== 'pending' || !msg.proposal) return;
+  const proposal = msg.proposal;
+  const f = proposal.fields || {};
+  let applied = false;
+
+  switch (proposal.action) {
+    case 'add_loan': {
+      const loanType = ['reducing', 'interest_only', 'flat'].includes(f.loanType) ? f.loanType : 'reducing';
+      const compounding = ['monthly', 'quarterly', 'annually'].includes(f.compounding) ? f.compounding : 'monthly';
+      const originalPrincipal = Math.max(0, Number(f.originalPrincipal ?? f.amount) || 0);
+      const outstandingBalance = Math.max(0, Number(f.outstandingBalance ?? originalPrincipal) || 0);
+      const annualRate = Math.max(0, Number(f.annualRate) || 0);
+      const tenureMonths = Math.max(1, Math.round(Number(f.tenureMonths) || 60));
+      const autoEmi = calculateAutoEmi({ loanType, originalPrincipal, outstandingBalance, annualRate, tenureMonths, compounding });
+      const monthlyEmi = Number(f.monthlyEmi) > 0 ? Math.round(Number(f.monthlyEmi)) : autoEmi;
+      state.loans.unshift({
+        id: Date.now(),
+        icon: f.icon || 'bank',
+        title: String(f.title || f.name || 'New Loan').trim(),
+        lender: String(f.lender || '').trim(),
+        loanType,
+        compounding,
+        originalPrincipal,
+        outstandingBalance,
+        totalNeeded: originalPrincipal,
+        amountPaid: Math.max(0, originalPrincipal - outstandingBalance),
+        annualRate,
+        tenureMonths,
+        manualEmi: false,
+        monthlyEmi,
+        startDate: f.startDate || new Date().toISOString().slice(0, 10),
+        notes: String(f.notes || '').trim(),
+        open: true,
+        sharedWith: { private: false, groups: ['grp_family'], members: [] }
+      });
+      applied = true;
+      break;
+    }
+    case 'edit_loan': {
+      const existing = matchItemByProposal('loans', proposal);
+      if (existing) {
+        delete existing.nameKey;
+        const norm = normalizeLoan(existing);
+        if (f.title) existing.title = String(f.title).trim();
+        if (f.lender !== undefined) existing.lender = String(f.lender).trim();
+        if (f.loanType && ['reducing', 'interest_only', 'flat'].includes(f.loanType)) existing.loanType = f.loanType;
+        if (f.compounding && ['monthly', 'quarterly', 'annually'].includes(f.compounding)) existing.compounding = f.compounding;
+        if (f.originalPrincipal !== undefined) existing.originalPrincipal = Math.max(0, Number(f.originalPrincipal) || 0);
+        if (f.outstandingBalance !== undefined) existing.outstandingBalance = Math.max(0, Number(f.outstandingBalance) || 0);
+        if (f.annualRate !== undefined) existing.annualRate = Math.max(0, Number(f.annualRate) || 0);
+        if (f.tenureMonths !== undefined) existing.tenureMonths = Math.max(1, Math.round(Number(f.tenureMonths) || 1));
+        if (f.notes !== undefined) existing.notes = String(f.notes).trim();
+        existing.totalNeeded = existing.originalPrincipal;
+        existing.amountPaid = Math.max(0, existing.originalPrincipal - existing.outstandingBalance);
+        existing.monthlyEmi = Number(f.monthlyEmi) > 0
+          ? Math.round(Number(f.monthlyEmi))
+          : calculateAutoEmi({ ...norm, ...existing });
+        applied = true;
+      }
+      break;
+    }
+    case 'delete_loan': {
+      const existing = matchItemByProposal('loans', proposal);
+      if (existing) {
+        state.loans = state.loans.filter(l => String(l.id) !== String(existing.id));
+        loanSimState.delete(String(existing.id));
+        applied = true;
+      }
+      break;
+    }
+    case 'add_income': {
+      const type = ['direct', 'rental', 'lending'].includes(f.incomeType) ? f.incomeType : 'direct';
+      const baseRent = Math.max(0, Number(f.baseRent) || 0);
+      const tenantLightBill = Math.max(0, Number(f.tenantLightBill) || 0);
+      const monthlyAmount = type === 'rental' ? baseRent + tenantLightBill : Math.max(0, Number(f.monthlyAmount ?? f.amount) || 0);
+      state.incomes.unshift({
+        id: Date.now(),
+        name: String(f.name || f.title || 'New Income').trim(),
+        type,
+        principal: Math.max(0, Number(f.principal) || 0),
+        baseRent,
+        tenantLightBill,
+        monthlyAmount,
+        notes: String(f.notes || '').trim(),
+        sharedWith: { private: false, groups: ['grp_family'], members: [] }
+      });
+      applied = true;
+      break;
+    }
+    case 'add_asset': {
+      const assetType = ['real_estate', 'fd_rd', 'equity', 'gold', 'cash_bank', 'other'].includes(f.assetType) ? f.assetType : 'other';
+      state.properties.unshift({
+        id: Date.now(),
+        assetType,
+        icon: f.icon || ASSET_ICON_MAP[assetType] || 'record',
+        name: String(f.name || f.title || 'New Asset').trim(),
+        note: String(f.note || f.notes || '').trim(),
+        value: Math.max(0, Number(f.value ?? f.amount) || 0),
+        sharedWith: { private: false, groups: ['grp_family'], members: [] }
+      });
+      applied = true;
+      break;
+    }
+    case 'add_bill': {
+      state.buckets.push({
+        id: Date.now(),
+        icon: f.icon || 'record',
+        name: String(f.name || f.title || 'New Bill').trim(),
+        amount: Math.max(0, Number(f.amount) || 0),
+        notes: String(f.notes || '').trim(),
+        sharedWith: { private: false, groups: ['grp_family'], members: [] }
+      });
+      applied = true;
+      break;
+    }
+    case 'edit_bill': {
+      const existing = matchItemByProposal('buckets', proposal);
+      if (existing) {
+        if (f.amount !== undefined) existing.amount = Math.max(0, Number(f.amount) || 0);
+        if (f.name) { delete existing.nameKey; existing.name = String(f.name).trim(); }
+        applied = true;
+      } else {
+        state.buckets.push({
+          id: Date.now(),
+          icon: 'record',
+          name: String(f.name || proposal.matchName || 'Updated Bill').trim(),
+          amount: Math.max(0, Number(f.amount) || 0),
+          notes: '',
+          sharedWith: { private: false, groups: ['grp_family'], members: [] }
+        });
+        applied = true;
+      }
+      break;
+    }
+    case 'add_expense': {
+      state.smallExpenses.unshift({
+        id: Date.now(),
+        name: String(f.name || f.title || 'Expense').trim(),
+        amount: Math.max(0, Number(f.amount) || 0),
+        sharedWith: { private: false, groups: ['grp_family'], members: [] }
+      });
+      applied = true;
+      break;
+    }
+    case 'log_emi': {
+      const existing = matchItemByProposal('loans', proposal);
+      if (existing) {
+        const updated = applyOneEmiPayment(existing);
+        existing.outstandingBalance = updated.outstandingBalance;
+        existing.amountPaid = updated.amountPaid;
+        applied = true;
+      }
+      break;
+    }
+    case 'log_part_payment': {
+      const existing = matchItemByProposal('loans', proposal);
+      if (existing) {
+        const norm = normalizeLoan(existing);
+        const amt = Math.min(norm.outstandingBalance, Math.max(0, Number(f.amount) || 0));
+        existing.outstandingBalance = Math.max(0, Math.round(norm.outstandingBalance - amt));
+        existing.amountPaid = Math.max(0, Math.round(norm.originalPrincipal - existing.outstandingBalance));
+        applied = true;
+      }
+      break;
+    }
+  }
+
+  if (applied) {
+    msg.status = 'applied';
+    persist();
+    renderAiDrawer();
+    showToast(t('aiApplied'));
+  } else {
+    msg.status = 'cancelled';
+    renderAiDrawer();
+    showToast(t('noItems'), true);
+  }
+}
+
+function cancelAiProposal(index) {
+  const msg = aiState.messages[index];
+  if (!msg || msg.status !== 'pending') return;
+  msg.status = 'cancelled';
+  renderAiDrawer();
+}
+
+async function handleParseSmsClick() {
+  const smsEl = document.getElementById('aiSmsInput');
+  aiState.smsDraft = smsEl?.value || '';
+  let items = parseBankSmsText(aiState.smsDraft);
+  if (items.length && aiState.enhanceWithGemini && hasGeminiKey()) {
+    showToast(t('aiThinking'));
+    try {
+      items = await enhanceParsedTransactionsWithGemini(items);
+    } catch {
+      // Keep local parse result cleanly.
+    }
+  }
+  aiState.importItems = items;
+  aiState.hasSearchedImport = true;
+  updateAiImportPreviewDom();
+}
+
+async function handleCsvStatementFile(file) {
+  if (!file) return;
+  try {
+    const text = await file.text();
+    let items = parseBankCsv(text);
+    if (items.length && aiState.enhanceWithGemini && hasGeminiKey()) {
+      showToast(t('aiThinking'));
+      try {
+        items = await enhanceParsedTransactionsWithGemini(items);
+      } catch {
+        // Keep local parse result cleanly.
+      }
+    }
+    aiState.importItems = items;
+    aiState.hasSearchedImport = true;
+    updateAiImportPreviewDom();
+  } catch {
+    showToast(t('aiNoParsed'), true);
+  }
+}
+
+function commitImportedTransactions() {
+  const chosen = aiState.importItems.filter(item => item.selected);
+  if (!chosen.length) return;
+  let importedCount = 0;
+  chosen.forEach((item, offset) => {
+    const uid = Date.now() + offset;
+    if (item.target === 'expense') {
+      state.smallExpenses.unshift({ id: uid, name: item.merchant, amount: item.amount, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+      importedCount += 1;
+    } else if (item.target === 'bill') {
+      const existing = item.matchId ? findItem('buckets', item.matchId) : null;
+      if (existing) {
+        existing.amount = item.amount;
+      } else {
+        state.buckets.push({ id: uid, icon: 'record', name: item.merchant, amount: item.amount, notes: item.date, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+      }
+      importedCount += 1;
+    } else if (item.target === 'income') {
+      state.incomes.unshift({ id: uid, name: item.merchant, type: 'direct', principal: 0, baseRent: 0, tenantLightBill: 0, monthlyAmount: item.amount, notes: item.date, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+      importedCount += 1;
+    } else if (item.target === 'emi') {
+      const loan = (item.matchId ? findItem('loans', item.matchId) : null) || state.loans[0];
+      if (loan) {
+        const updated = applyOneEmiPayment(loan);
+        loan.outstandingBalance = updated.outstandingBalance;
+        loan.amountPaid = updated.amountPaid;
+        importedCount += 1;
+      }
+    } else if (item.target === 'part_payment') {
+      const loan = (item.matchId ? findItem('loans', item.matchId) : null) || state.loans[0];
+      if (loan) {
+        const norm = normalizeLoan(loan);
+        const applied = Math.min(norm.outstandingBalance, item.amount);
+        loan.outstandingBalance = Math.max(0, Math.round(norm.outstandingBalance - applied));
+        loan.amountPaid = Math.max(0, Math.round(norm.originalPrincipal - loan.outstandingBalance));
+        importedCount += 1;
+      }
+    }
+  });
+  aiState.importItems = [];
+  aiState.hasSearchedImport = false;
+  persist();
+  updateAiImportPreviewDom();
+  showToast(t('aiImportedToast', { count: importedCount }));
 }
 
 function resetLedger() {
@@ -1049,6 +1668,44 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
   const target = event.target;
+  if (target.id === 'jsonImportInput') {
+    handleJsonBackupFile(target.files?.[0]);
+    target.value = '';
+    return;
+  }
+  if (target.id === 'aiCsvInput') {
+    handleCsvStatementFile(target.files?.[0]);
+    target.value = '';
+    return;
+  }
+  if (target.id === 'aiEnhanceToggle') {
+    aiState.enhanceWithGemini = Boolean(target.checked);
+    return;
+  }
+  if (target.matches('[data-import-toggle]')) {
+    const idx = Number(target.dataset.importToggle);
+    if (aiState.importItems[idx]) {
+      aiState.importItems[idx].selected = target.checked;
+      updateAiImportPreviewDom();
+    }
+    return;
+  }
+  if (target.matches('[data-import-target]')) {
+    const idx = Number(target.dataset.importTarget);
+    if (aiState.importItems[idx]) {
+      aiState.importItems[idx].target = target.value;
+      if ((target.value === 'emi' || target.value === 'part_payment') && !aiState.importItems[idx].matchId && state.loans[0]) {
+        aiState.importItems[idx].matchId = String(state.loans[0].id);
+      }
+      updateAiImportPreviewDom();
+    }
+    return;
+  }
+  if (target.matches('[data-import-match]')) {
+    const idx = Number(target.dataset.importMatch);
+    if (aiState.importItems[idx]) aiState.importItems[idx].matchId = target.value;
+    return;
+  }
   if (target.matches('[data-action="toggle-grocery-item"]')) {
     const groceries = state.buckets.find(bucket => bucket.householdKey === 'groceries');
     const item = groceries?.items?.find(entry => String(entry.id) === String(target.dataset.id));
@@ -1109,6 +1766,26 @@ dialog.addEventListener('click', event => {
   if (event.target === dialog) closeDialog();
 });
 dialog.addEventListener('close', () => { if (!dialog.open) { activeDialog = null; accessDraft = null; } });
+aiDialog?.addEventListener('click', event => {
+  if (event.target === aiDialog) closeAiDrawer();
+});
+
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  const dismissed = localStorage.getItem(INSTALL_DISMISSED_KEY) === '1';
+  const banner = document.getElementById('installBanner');
+  if (banner && !dismissed && !isStandaloneMode()) {
+    banner.hidden = false;
+  }
+});
+
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  const banner = document.getElementById('installBanner');
+  if (banner) banner.hidden = true;
+  refresh();
+});
 
 window.addEventListener('online', () => { if (cloud.authType === 'cloud') syncCloudNow(stateSnapshot()); });
 window.addEventListener('offline', () => { if (cloud.configured) onCloudStatus('offline'); });
@@ -1168,8 +1845,35 @@ bootApp().catch(error => {
   location.replace('./login.html');
 });
 
+function showUpdateBanner(worker) {
+  waitingServiceWorker = worker;
+  const banner = document.getElementById('updateBanner');
+  if (banner) banner.hidden = false;
+}
+
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing) return;
+    refreshing = true;
+    location.reload();
+  });
+
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(error => console.info('PriBudget offline install is unavailable.', error));
+    navigator.serviceWorker.register('./sw.js').then(registration => {
+      swRegistration = registration;
+      if (registration.waiting && navigator.serviceWorker.controller) {
+        showUpdateBanner(registration.waiting);
+      }
+      registration.addEventListener('updatefound', () => {
+        const newWorker = registration.installing;
+        if (!newWorker) return;
+        newWorker.addEventListener('statechange', () => {
+          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            showUpdateBanner(newWorker);
+          }
+        });
+      });
+    }).catch(error => console.info('PriBudget offline install is unavailable.', error));
   });
 }

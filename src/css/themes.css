@@ -1221,9 +1221,9 @@ button.kpi-card:hover { background: var(--card-raised); border-color: var(--acce
 .toast {
   position: fixed;
   z-index: 60;
-  right: 16px;
-  bottom: 20px;
-  max-width: min(380px, calc(100% - 32px));
+  right: 22px;
+  bottom: 84px;
+  max-width: min(380px, calc(100% - 44px));
   padding: 12px 15px;
   border: 1px solid var(--border);
   border-radius: 11px;
@@ -1618,7 +1618,7 @@ button.kpi-card:hover { background: var(--card-raised); border-color: var(--acce
   .sharing-row .text-button { grid-column: 2; grid-row: 1 / span 2; }
 
   .app-footer { display: none; }
-  .toast { bottom: calc(78px + env(safe-area-inset-bottom)); left: 12px; right: 12px; max-width: none; text-align: center; }
+  .toast { bottom: calc(132px + env(safe-area-inset-bottom)); left: 12px; right: 12px; max-width: none; text-align: center; }
 
   .auth-layout { width: calc(100% - 24px); padding-top: 14px; }
   .auth-card { padding: 20px 16px; }
@@ -1953,6 +1953,377 @@ button.kpi-card:hover { background: var(--card-raised); border-color: var(--acce
   .ratio-head { flex-direction: column; align-items: flex-start; gap: 6px; }
   .bill-title { flex-wrap: nowrap; }
   .expense-row .card-icon-actions { margin-left: auto; }
+}
+
+/* Phase 3: AI Assistant, Bank SMS/CSV Import, PWA Install & Auto-Update Banners */
+.update-banner,
+.install-banner {
+  width: min(1080px, calc(100% - 32px));
+  margin: 12px auto 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-wash);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.update-banner {
+  background: var(--warn-wash);
+  border-color: var(--warn-border);
+}
+.install-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inline-link {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.settings-test-status {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+.settings-test-status.is-ok { background: var(--accent-wash); color: var(--accent); }
+.settings-test-status.is-error { background: var(--negative-wash); color: var(--negative); }
+
+.ai-fab {
+  position: fixed;
+  z-index: 40;
+  right: 22px;
+  bottom: 22px;
+  height: 50px;
+  padding: 0 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.9rem;
+  font-weight: 700;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+}
+.ai-fab:hover {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+
+.ai-dialog {
+  width: min(620px, calc(100% - 24px));
+  max-height: min(90vh, 780px);
+}
+.ai-dialog-body {
+  display: flex;
+  flex-direction: column;
+  max-height: min(90vh, 780px);
+  overflow: hidden;
+  padding: 18px;
+}
+.ai-head-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.ai-head-badges .eyebrow { margin: 0; }
+.ai-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+.ai-mode-pill.is-connected {
+  background: var(--accent-wash);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.ai-tabs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0 0 12px;
+}
+
+.ai-chat-scroll,
+.ai-import-scroll {
+  flex: 1;
+  min-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.ai-welcome-box {
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--subtle);
+  font-size: 0.88rem;
+  color: var(--ink);
+}
+.ai-welcome-box p { margin: 0 0 12px; }
+.ai-example-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ai-chip {
+  text-align: left;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-chip:hover {
+  background: var(--accent-wash);
+  border-color: var(--accent-border);
+}
+
+.ai-bubble {
+  max-width: 92%;
+  padding: 11px 13px;
+  border-radius: 12px;
+  font-size: 0.88rem;
+  line-height: 1.48;
+}
+.ai-bubble p { margin: 0; overflow-wrap: anywhere; }
+.ai-bubble-user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.ai-bubble-assistant {
+  align-self: flex-start;
+  background: var(--subtle);
+  border: 1px solid var(--border);
+  color: var(--ink);
+}
+.ai-source-badge {
+  display: inline-block;
+  margin-bottom: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ai-loading { font-style: italic; color: var(--muted); }
+
+.ai-confirm-card {
+  padding: 14px;
+  border: 1.5px solid var(--accent-border);
+  border-radius: 13px;
+  background: var(--accent-wash);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ai-confirm-card.is-danger {
+  border-color: var(--negative-border);
+  background: var(--negative-wash);
+}
+.ai-confirm-card.is-resolved { opacity: 0.85; }
+.ai-confirm-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.ai-action-badge {
+  display: inline-flex;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+.ai-action-badge.is-danger { background: var(--negative); color: #ffffff; }
+:root[data-theme="dark"] .ai-action-badge.is-danger { color: #20120f; }
+
+.ai-confirm-card h3 {
+  margin: 0;
+  font-family: "DM Sans", sans-serif;
+  font-size: 0.94rem;
+  font-weight: 700;
+}
+.ai-field-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+.ai-field-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 0.82rem;
+}
+.ai-field-row span { color: var(--muted); }
+.ai-field-row strong { text-align: right; overflow-wrap: anywhere; }
+.ai-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ai-resolved-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+.ai-resolved-pill.is-applied {
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
+.ai-key-cta { padding-top: 6px; }
+.ai-prompt-form {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding-top: 10px;
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.ai-prompt-input {
+  flex: 1;
+  min-height: 48px;
+  resize: none;
+  font-size: 0.9rem;
+}
+.ai-send-btn { flex: 0 0 auto; min-height: 48px; padding-inline: 14px; }
+
+.ai-sms-input {
+  min-height: 96px;
+  resize: vertical;
+  font-size: 0.84rem;
+}
+.ai-import-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ai-enhance-row { margin-top: 2px; }
+.ai-import-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.ai-parsed-count { font-size: 0.82rem; font-weight: 700; color: var(--ink); }
+.ai-toolbar-btns { display: flex; gap: 12px; }
+.ai-import-list { display: flex; flex-direction: column; gap: 8px; }
+.ai-import-row {
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ai-import-row.is-selected {
+  border-color: var(--accent-border);
+  background: var(--card);
+}
+.ai-import-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.ai-import-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.ai-dir-pill {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.ai-dir-pill.is-debit { background: var(--negative-wash); color: var(--negative); }
+.ai-dir-pill.is-credit { background: var(--accent-wash); color: var(--accent); }
+.ai-import-amt { margin-left: auto; font-size: 0.94rem; }
+.ai-import-merchant {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ai-import-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.compact-select {
+  min-height: 36px;
+  padding: 5px 8px;
+  font-size: 0.8rem;
+}
+.ai-import-submit { width: 100%; margin-top: 4px; }
+.ai-empty-import { font-size: 0.86rem; margin: 8px 0 0; }
+
+@media (max-width: 680px) {
+  .update-banner,
+  .install-banner {
+    width: calc(100% - 24px);
+    font-size: 0.82rem;
+  }
+  .ai-fab {
+    right: 14px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    height: 46px;
+    padding: 0 15px;
+  }
+  .ai-dialog {
+    width: calc(100% - 14px);
+    max-height: 92vh;
+  }
+  .ai-dialog-body {
+    max-height: 92vh;
+    padding: 15px 14px;
+  }
+  .ai-import-controls { grid-template-columns: 1fr; }
+  .ai-send-btn span { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

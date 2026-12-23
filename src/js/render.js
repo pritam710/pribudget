@@ -15,6 +15,7 @@ import {
   sharingLabel,
   viewerLabel
 } from './access.js';
+import { GEMINI_MODELS, getGeminiApiKey, getGeminiModel, hasGeminiKey } from './ai.js';
 import { formatPayoffDate, normalizeLoan, simulateAmortization, simulatePrepayment } from './finance.js';
 import { t, translateDom } from './i18n.js';
 import { hasPinEnabled, saveThemePreference } from './security.js';
@@ -825,13 +826,64 @@ function renderSettings(context = {}) {
 
       <section class="section-card settings-card">
         <div class="settings-card-head">
+          <span class="settings-icon" aria-hidden="true">${iconSvg('sparkles')}</span>
+          <div>
+            <h2>${escapeHtml(t('aiKeySection'))}</h2>
+            <p class="muted settings-sub">${escapeHtml(t('aiSubtitle'))}</p>
+          </div>
+        </div>
+        <div class="pin-status-row">
+          <span class="pin-status-pill ${hasGeminiKey() ? 'is-enabled' : ''}">${escapeHtml(t(hasGeminiKey() ? 'aiKeyStatusSet' : 'aiKeyStatusEmpty'))}</span>
+          <button class="button button-quiet compact-action" type="button" data-action="open-ai">${iconSvg('sparkles')} ${escapeHtml(t('aiTitle'))}</button>
+        </div>
+        <form class="settings-pin-form" data-form="gemini-key">
+          <label class="field-group">
+            <span>${escapeHtml(t('aiKeyLabel'))}</span>
+            <input class="input" name="apiKey" id="geminiKeyInput" type="password" autocomplete="off" spellcheck="false" value="${escapeHtml(getGeminiApiKey())}" placeholder="${escapeHtml(t('aiKeyPlaceholder'))}" />
+          </label>
+          <label class="field-group">
+            <span>${escapeHtml(t('aiModelLabel'))}</span>
+            <select class="input" name="model" id="geminiModelSelect">
+              ${GEMINI_MODELS.map(m => `<option value="${escapeHtml(m.id)}" ${getGeminiModel() === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}
+            </select>
+          </label>
+          <div class="settings-actions-row">
+            <button class="button button-primary" type="submit">${escapeHtml(t('aiSaveKey'))}</button>
+            <button class="button button-quiet" type="button" data-action="test-gemini-key">${escapeHtml(t('aiTestKey'))}</button>
+            ${hasGeminiKey() ? `<button class="button button-quiet danger-text" type="button" data-action="clear-gemini-key">${escapeHtml(t('aiClearKey'))}</button>` : ''}
+          </div>
+        </form>
+        <p id="geminiTestStatus" class="settings-test-status" role="status" aria-live="polite" hidden></p>
+        <p class="muted settings-footnote">${escapeHtml(t('aiGetKeyText'))} <a class="inline-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">${escapeHtml(t('aiGetKeyLink'))}</a> · ${escapeHtml(t('aiPrivacyNote'))}</p>
+      </section>
+
+      <section class="section-card settings-card">
+        <div class="settings-card-head">
           <span class="settings-icon" aria-hidden="true">${iconSvg('download')}</span>
           <div><h2>${escapeHtml(t('settingsData'))}</h2></div>
         </div>
         <div class="settings-actions-row">
           <button class="button button-quiet" type="button" data-action="backup">${iconSvg('download')} ${escapeHtml(t('backupData'))}</button>
+          <button class="button button-quiet" type="button" data-action="export-csv">${iconSvg('sheet')} ${escapeHtml(t('exportCsv'))}</button>
+          <button class="button button-quiet" type="button" data-action="trigger-json-import">${iconSvg('upload')} ${escapeHtml(t('importJson'))}</button>
+          <input type="file" id="jsonImportInput" class="hidden" accept=".json,application/json" />
           <button class="button button-quiet danger-text" type="button" data-action="reset">${escapeHtml(t(context.mode === 'private' ? 'resetPrivate' : 'resetDemo'))}</button>
         </div>
+      </section>
+
+      <section class="section-card settings-card">
+        <div class="settings-card-head">
+          <span class="settings-icon" aria-hidden="true">${iconSvg('smartphone')}</span>
+          <div>
+            <h2>${escapeHtml(t('pwaSection'))}</h2>
+            <p class="muted settings-sub">${escapeHtml(t('pwaSubtitle'))}</p>
+          </div>
+        </div>
+        <div class="settings-actions-row">
+          <button class="button button-primary" type="button" data-action="install-pwa">${iconSvg('smartphone')} ${escapeHtml(t('pwaInstallBtn'))}</button>
+          <button class="button button-quiet" type="button" data-action="check-sw-update">${iconSvg('refresh')} ${escapeHtml(t('swCheckUpdates'))}</button>
+        </div>
+        <p class="muted settings-footnote">${escapeHtml(context.pwaHint || '')}</p>
       </section>
 
       <section class="section-card settings-card">
@@ -845,6 +897,197 @@ function renderSettings(context = {}) {
           <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="cookies"><span>${escapeHtml(t('cookies'))}</span>${iconSvg('chevronRight')}</button>
         </div>
       </section>
+    </div>
+  `;
+}
+
+function actionBadgeLabel(action) {
+  const labels = {
+    add_loan: 'ADD LOAN',
+    edit_loan: 'EDIT LOAN',
+    delete_loan: 'DELETE LOAN',
+    add_income: 'ADD INCOME',
+    add_asset: 'ADD ASSET',
+    add_bill: 'ADD BILL',
+    edit_bill: 'EDIT BILL',
+    add_expense: 'LOG EXPENSE',
+    log_emi: 'LOG EMI',
+    log_part_payment: 'PART-PAYMENT'
+  };
+  return labels[action] || action.toUpperCase();
+}
+
+function renderActionFieldsHtml(proposal) {
+  const fields = proposal.fields || {};
+  const rows = [];
+  const push = (label, val) => {
+    if (val === undefined || val === null || val === '') return;
+    rows.push(`<div class="ai-field-row"><span>${escapeHtml(label)}</span><strong class="money">${escapeHtml(String(val))}</strong></div>`);
+  };
+  if (proposal.matchName) push(t('name'), proposal.matchName);
+  if (fields.title) push(t('loanName'), fields.title);
+  if (fields.name && fields.name !== proposal.matchName) push(t('name'), fields.name);
+  if (fields.lender) push(t('lenderName'), fields.lender);
+  if (fields.loanType) push(t('loanType'), loanTypeLabel(fields.loanType));
+  if (fields.assetType) push(t('assetType'), assetTypeLabel(fields.assetType));
+  if (fields.incomeType) push(t('type'), fields.incomeType);
+  if (fields.originalPrincipal !== undefined) push(t('originalPrincipal'), formatINR(fields.originalPrincipal));
+  if (fields.outstandingBalance !== undefined) push(t('outstandingBalance'), formatINR(fields.outstandingBalance));
+  if (fields.annualRate !== undefined) push(t('annualRate'), `${fields.annualRate}% p.a.`);
+  if (fields.tenureMonths !== undefined) push(t('tenureMonths'), `${fields.tenureMonths} mos`);
+  if (fields.monthlyEmi !== undefined) push(t('loanSummary'), formatINR(fields.monthlyEmi));
+  if (fields.amount !== undefined) push(t('amount'), formatINR(fields.amount));
+  if (fields.monthlyAmount !== undefined) push(t('monthlyAmount'), formatINR(fields.monthlyAmount));
+  if (fields.value !== undefined) push(t('propertyValue'), formatINR(fields.value));
+  if (fields.principal !== undefined) push(t('principalGiven'), formatINR(fields.principal));
+  if (fields.baseRent !== undefined) push(t('baseRent'), formatINR(fields.baseRent));
+  if (fields.tenantLightBill !== undefined) push(t('tenantLight'), formatINR(fields.tenantLightBill));
+  if (fields.startDate) push(t('startDate'), fields.startDate);
+  if (fields.note || fields.notes) push(t('notesLabel'), fields.note || fields.notes);
+  return rows.join('');
+}
+
+export function renderAiMessagesHtml(messages = []) {
+  if (!messages.length) {
+    return `
+      <div class="ai-welcome-box">
+        <p>${escapeHtml(t('aiWelcome'))}</p>
+        <div class="ai-example-chips">
+          <button type="button" class="ai-chip" data-action="ai-prompt-chip" data-prompt="${escapeHtml(t('aiExample1'))}">${escapeHtml(t('aiExample1'))}</button>
+          <button type="button" class="ai-chip" data-action="ai-prompt-chip" data-prompt="${escapeHtml(t('aiExample2'))}">${escapeHtml(t('aiExample2'))}</button>
+          <button type="button" class="ai-chip" data-action="ai-prompt-chip" data-prompt="${escapeHtml(t('aiExample3'))}">${escapeHtml(t('aiExample3'))}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  return messages.map((msg, idx) => {
+    if (msg.role === 'user') {
+      return `<div class="ai-bubble ai-bubble-user"><p>${escapeHtml(msg.text)}</p></div>`;
+    }
+    const proposal = msg.proposal || {};
+    const sourceBadge = msg.source === 'gemini' ? t('aiSourceGemini') : t('aiSourceOffline');
+    if (proposal.action === 'answer_question') {
+      return `<div class="ai-bubble ai-bubble-assistant">
+        <span class="ai-source-badge">${escapeHtml(sourceBadge)}</span>
+        <p>${escapeHtml(proposal.answer || proposal.summary || '')}</p>
+      </div>`;
+    }
+    const isDanger = proposal.action === 'delete_loan';
+    const status = msg.status || 'pending';
+    return `<div class="ai-confirm-card ${isDanger ? 'is-danger' : ''} ${status !== 'pending' ? 'is-resolved' : ''}">
+      <div class="ai-confirm-head">
+        <span class="ai-action-badge ${isDanger ? 'is-danger' : ''}">${escapeHtml(actionBadgeLabel(proposal.action))}</span>
+        <span class="ai-source-badge">${escapeHtml(sourceBadge)}</span>
+      </div>
+      <h3>${escapeHtml(proposal.summary || t('aiConfirmTitle'))}</h3>
+      <div class="ai-field-list">${renderActionFieldsHtml(proposal)}</div>
+      <div class="ai-confirm-actions">
+        ${status === 'pending' ? `
+          <button class="button ${isDanger ? 'button-danger' : 'button-primary'} compact-action" type="button" data-action="ai-confirm" data-index="${idx}">${escapeHtml(t('aiConfirmApply'))}</button>
+          <button class="button button-quiet compact-action" type="button" data-action="ai-cancel" data-index="${idx}">${escapeHtml(t('aiCancel'))}</button>
+        ` : `<span class="ai-resolved-pill ${status === 'applied' ? 'is-applied' : ''}">${escapeHtml(t(status === 'applied' ? 'aiApplied' : 'aiCancelled'))}</span>`}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+export function renderAiImportPreviewHtml(items = []) {
+  if (!items.length) {
+    return `<p class="muted ai-empty-import">${escapeHtml(t('aiNoParsed'))}</p>`;
+  }
+  const selectedCount = items.filter(i => i.selected).length;
+
+  return `
+    <div class="ai-import-toolbar">
+      <span class="ai-parsed-count">${escapeHtml(t('aiParsedCount', { count: items.length }))}</span>
+      <div class="ai-toolbar-btns">
+        <button class="text-button" type="button" data-action="ai-import-select-all">${escapeHtml(t('aiSelectAll'))}</button>
+        <button class="text-button" type="button" data-action="ai-import-clear-all">${escapeHtml(t('aiClearAll'))}</button>
+      </div>
+    </div>
+    <div class="ai-import-list">
+      ${items.map((item, idx) => {
+        const showLoanSelect = item.target === 'emi' || item.target === 'part_payment';
+        const showBillSelect = item.target === 'bill';
+        const loanOpts = state.loans.map(l => `<option value="${escapeHtml(l.id)}" ${String(item.matchId) === String(l.id) ? 'selected' : ''}>${escapeHtml(itemDisplayName(l))}</option>`).join('');
+        const billOpts = state.buckets.map(b => `<option value="${escapeHtml(b.id)}" ${String(item.matchId) === String(b.id) ? 'selected' : ''}>${escapeHtml(itemDisplayName(b))}</option>`).join('');
+        return `<article class="ai-import-row ${item.selected ? 'is-selected' : ''}">
+          <label class="ai-import-check">
+            <input type="checkbox" data-import-toggle="${idx}" ${item.selected ? 'checked' : ''} />
+            <span class="ai-dir-pill ${item.direction === 'credit' ? 'is-credit' : 'is-debit'}">${escapeHtml(t(item.direction === 'credit' ? 'aiCredit' : 'aiDebit'))}</span>
+            <small class="muted">${escapeHtml(item.date)}</small>
+            <strong class="money ai-import-amt ${item.direction === 'credit' ? 'is-positive' : ''}">${item.direction === 'credit' ? '+' : '−'}${formatINR(item.amount)}</strong>
+          </label>
+          <p class="ai-import-merchant">${escapeHtml(item.merchant)}</p>
+          <div class="ai-import-controls">
+            <select class="input compact-select" data-import-target="${idx}" aria-label="Destination">
+              <option value="expense" ${item.target === 'expense' ? 'selected' : ''}>${escapeHtml(t('aiTargetExpense'))}</option>
+              <option value="bill" ${item.target === 'bill' ? 'selected' : ''}>${escapeHtml(t('aiTargetBill'))}</option>
+              <option value="income" ${item.target === 'income' ? 'selected' : ''}>${escapeHtml(t('aiTargetIncome'))}</option>
+              <option value="emi" ${item.target === 'emi' ? 'selected' : ''}>${escapeHtml(t('aiTargetEmi'))}</option>
+              <option value="part_payment" ${item.target === 'part_payment' ? 'selected' : ''}>${escapeHtml(t('aiTargetPartPay'))}</option>
+            </select>
+            ${showLoanSelect ? `<select class="input compact-select" data-import-match="${idx}" aria-label="Loan">${loanOpts || `<option value="">${escapeHtml(t('noItems'))}</option>`}</select>` : ''}
+            ${showBillSelect ? `<select class="input compact-select" data-import-match="${idx}" aria-label="Bill"><option value="">${escapeHtml(t('aiNoMatch'))}</option>${billOpts}</select>` : ''}
+          </div>
+        </article>`;
+      }).join('')}
+    </div>
+    <button class="button button-primary ai-import-submit" type="button" data-action="ai-import-commit" ${selectedCount === 0 ? 'disabled' : ''}>
+      ${iconSvg('upload')} ${escapeHtml(t('aiImportBtn', { count: selectedCount }))}
+    </button>
+  `;
+}
+
+export function renderAiDrawerHtml({ tab = 'chat', messages = [], importItems = [], hasSearchedImport = false, smsDraft = '', enhanceWithGemini = false } = {}) {
+  const connected = hasGeminiKey();
+  return `
+    <div class="dialog-body ai-dialog-body">
+      <div class="dialog-head">
+        <div>
+          <div class="ai-head-badges">
+            <p class="eyebrow">${escapeHtml(t('appName'))}</p>
+            <span class="ai-mode-pill ${connected ? 'is-connected' : ''}">${escapeHtml(t(connected ? 'aiModeGemini' : 'aiModeOffline'))}</span>
+          </div>
+          <h2>${escapeHtml(t('aiTitle'))}</h2>
+        </div>
+        <button class="icon-button" type="button" data-action="close-ai" aria-label="${escapeHtml(t('closeModal'))}">×</button>
+      </div>
+
+      <div class="auth-tabs ai-tabs" role="tablist">
+        <button class="auth-tab ${tab === 'chat' ? 'is-active' : ''}" type="button" role="tab" aria-selected="${tab === 'chat'}" data-action="ai-tab" data-tab="chat">${escapeHtml(t('aiTabChat'))}</button>
+        <button class="auth-tab ${tab === 'import' ? 'is-active' : ''}" type="button" role="tab" aria-selected="${tab === 'import'}" data-action="ai-tab" data-tab="import">${escapeHtml(t('aiTabImport'))}</button>
+      </div>
+
+      ${tab === 'chat' ? `
+        <div class="ai-chat-scroll" id="aiMessages">${renderAiMessagesHtml(messages)}</div>
+        ${!connected ? `<div class="ai-key-cta"><button type="button" class="text-button" data-action="ai-go-settings">${escapeHtml(t('aiAddKeyLink'))} →</button></div>` : ''}
+        <form class="ai-prompt-form" data-form="ai-prompt">
+          <textarea class="input ai-prompt-input" id="aiPromptInput" name="prompt" rows="2" placeholder="${escapeHtml(t('aiPromptPlaceholder'))}" required></textarea>
+          <button class="button button-primary ai-send-btn" type="submit" aria-label="${escapeHtml(t('aiSend'))}">${iconSvg('send')} <span>${escapeHtml(t('aiSend'))}</span></button>
+        </form>
+      ` : `
+        <div class="ai-import-scroll">
+          <label class="field-group">
+            <span>${escapeHtml(t('aiSmsTitle'))}</span>
+            <textarea class="input ai-sms-input" id="aiSmsInput" rows="4" placeholder="${escapeHtml(t('aiSmsPlaceholder'))}">${escapeHtml(smsDraft)}</textarea>
+          </label>
+          <div class="ai-import-actions-row">
+            <button class="button button-primary compact-action" type="button" data-action="ai-parse-sms">${escapeHtml(t('aiParseSms'))}</button>
+            <button class="button button-quiet compact-action" type="button" data-action="ai-sample-sms">${escapeHtml(t('aiSampleSms'))}</button>
+            <button class="button button-quiet compact-action" type="button" data-action="ai-trigger-csv">${iconSvg('sheet')} ${escapeHtml(t('aiCsvUpload'))}</button>
+            <input type="file" id="aiCsvInput" class="hidden" accept=".csv,text/csv" />
+          </div>
+          ${connected ? `
+            <label class="check-row compact-check-row ai-enhance-row">
+              <span>${escapeHtml(t('aiEnhanceGemini'))}</span>
+              <input type="checkbox" id="aiEnhanceToggle" ${enhanceWithGemini ? 'checked' : ''} />
+            </label>
+          ` : ''}
+          <div id="aiImportPreview">${hasSearchedImport ? renderAiImportPreviewHtml(importItems) : ''}</div>
+        </div>
+      `}
     </div>
   `;
 }

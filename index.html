@@ -92,9 +92,27 @@
         <div class="main-nav" id="mainNav"></div>
       </nav>
 
+      <div id="updateBanner" class="update-banner" role="status" aria-live="polite" hidden>
+        <span data-i18n="swUpdateAvailable">New version available — Tap to update</span>
+        <button class="button button-primary compact-action" type="button" id="swUpdateButton" data-action="apply-sw-update" data-i18n="swUpdateNow">Update now</button>
+      </div>
+
+      <div id="installBanner" class="install-banner" role="status" hidden>
+        <span data-i18n="pwaInstallBanner">Install PriBudget for quick offline access.</span>
+        <div class="install-banner-actions">
+          <button class="button button-primary compact-action" type="button" data-action="install-pwa" data-i18n="pwaInstallBtn">Install</button>
+          <button class="icon-button" type="button" data-action="dismiss-install-banner" aria-label="Dismiss" data-i18n-aria="closeModal">×</button>
+        </div>
+      </div>
+
       <div id="viewBanner" class="view-banner hidden" role="status"></div>
       <main id="appContent" class="main-content" tabindex="-1"></main>
       <nav class="bottom-nav" id="bottomNav" aria-label="Quick navigation" data-i18n-aria="quickNavigation"></nav>
+
+      <button class="ai-fab" id="aiFab" type="button" data-action="open-ai" aria-label="AI Assistant" data-i18n-aria="aiTitle" title="AI Assistant" data-i18n-title="aiTitle">
+        <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3z"/></svg>
+        <span data-i18n="aiFabLabel">AI</span>
+      </button>
 
       <footer class="app-footer">
         <span data-i18n="footerNote">Personal finance, kept calm and clear.</span>
@@ -106,6 +124,7 @@
     </div>
 
     <dialog id="appDialog" class="app-dialog"><div id="dialogContent"></div></dialog>
+    <dialog id="aiDialog" class="app-dialog ai-dialog"><div id="aiDialogContent"></div></dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <noscript>PriBudget needs JavaScript enabled to display and edit your ledger.</noscript>
   </body>
