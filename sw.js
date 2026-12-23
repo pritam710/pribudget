@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pribudget-shell-v1';
+const CACHE_NAME = 'pribudget-shell-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ const APP_SHELL = [
   './src/js/access.js',
   './src/js/config.js',
   './src/js/db.js',
+  './src/js/finance.js',
   './src/js/i18n.js',
   './src/js/legal.js',
   './src/js/login.js',

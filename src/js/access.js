@@ -1,3 +1,4 @@
+import { calculateFoir, formatPayoffDate, normalizeLoan, simulateAmortization } from './finance.js';
 import { state } from './state.js';
 import { t as translate } from './i18n.js';
 
@@ -23,6 +24,9 @@ const ICONS = {
   wallet: '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 8h18M16 14h2"/>',
   medical: '<path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/>',
   activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  bank: '<path d="M3 10h18M5 10v8m4-8v8m6-8v8m4-8v8M2 18h20M12 3 2 8h20z"/>',
+  chart: '<path d="M3 3v18h18"/><path d="m7 15 4-4 4 3 5-6"/>',
+  gold: '<path d="M6 17h12l-2-6H8zM3 21h18l-2-4H5zM10 7h4l-1-4h-2z"/>',
   overview: '<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/>',
   income: '<path d="M4 18 10 12l4 4 6-9M14 7h6v6"/>',
   assets: '<path d="M3 20h18M5 20V8l7-5 7 5v12M9 20v-6h6v6"/>',
@@ -34,7 +38,10 @@ const ICONS = {
   shield: '<path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z"/>',
   download: '<path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4m7 14 5-5-5-5m5 5H9"/>',
-  piggy: '<path d="M12 2v4m0 12v4M4.9 4.9l2.8 2.8m8.6 8.6 2.8 2.8M2 12h4m12 0h4M4.9 19.1l2.8-2.8m8.6-8.6 2.8-2.8"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6m5 5v6m4-6v6"/>',
+  sliders: '<path d="M4 21v-7m0-4V3m8 18v-9m0-4V3m8 18v-5m0-4V3M1 14h6m2-6h6m2 8h6"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
   check: '<path d="m20 6-11 11-5-5"/>',
@@ -51,6 +58,30 @@ export function formatINR(value) {
   const abs = Math.abs(amount);
   const formatted = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(abs);
   return amount < 0 ? `−₹${formatted}` : `₹${formatted}`;
+}
+
+export function assetTypeLabel(assetType = 'real_estate') {
+  const map = {
+    real_estate: 'assetTypeRealEstate',
+    fd_rd: 'assetTypeFdRd',
+    equity: 'assetTypeEquity',
+    gold: 'assetTypeGold',
+    cash_bank: 'assetTypeCashBank',
+    other: 'assetTypeOther'
+  };
+  return translate(map[assetType] || 'assetTypeOther');
+}
+
+export function loanTypeLabel(loanType = 'reducing') {
+  if (loanType === 'interest_only') return translate('loanTypeInterestOnly');
+  if (loanType === 'flat') return translate('loanTypeFlat');
+  return translate('loanTypeReducing');
+}
+
+export function compoundingLabel(compounding = 'monthly') {
+  if (compounding === 'quarterly') return translate('compoundingQuarterly');
+  if (compounding === 'annually') return translate('compoundingAnnually');
+  return translate('compoundingMonthly');
 }
 
 export function itemAccess(item = {}) {
@@ -101,18 +132,37 @@ export function getTotals(viewerFiltered = true) {
   const buckets = viewerFiltered ? visibleItems('buckets') : state.buckets;
   const smallExpenses = viewerFiltered ? state.smallExpenses.filter(canViewerSee) : state.smallExpenses;
   const monthlyInflow = incomes.reduce((total, income) => total + monthlyIncome(income), 0);
-  const monthlyEmi = loans.reduce((total, loan) => total + (Number(loan.monthlyEmi) || 0), 0);
+  const monthlyEmi = loans.reduce((total, loan) => total + (Number(normalizeLoan(loan).monthlyEmi) || 0), 0);
+  const totalDebt = loans.reduce((total, loan) => total + normalizeLoan(loan).outstandingBalance, 0);
+  const totalFutureInterest = loans.reduce((total, loan) => total + simulateAmortization(loan).totalInterest, 0);
   const fixedBills = buckets.reduce((total, bucket) => total + (Number(bucket.amount) || 0), 0);
   const smallTotal = smallExpenses.reduce((total, expense) => total + (Number(expense.amount) || 0), 0);
   const propertyValue = properties.reduce((total, property) => total + (Number(property.value) || 0), 0);
   const principalLent = incomes.filter(income => income.type === 'lending').reduce((total, income) => total + (Number(income.principal) || 0), 0);
   const householdBills = fixedBills + smallTotal;
+  const combinedAssets = propertyValue + principalLent;
+  const netWorth = combinedAssets - totalDebt;
+  const foir = calculateFoir(monthlyEmi, monthlyInflow);
   return {
-    monthlyInflow, monthlyEmi, fixedBills, smallTotal, householdBills,
+    monthlyInflow,
+    monthlyEmi,
+    fixedBills,
+    smallTotal,
+    householdBills,
     afterEmis: monthlyInflow - monthlyEmi,
     netSaved: monthlyInflow - monthlyEmi - householdBills,
-    propertyValue, principalLent, combinedAssets: propertyValue + principalLent, smallExpenses,
-    incomes, properties, loans, buckets
+    propertyValue,
+    principalLent,
+    combinedAssets,
+    totalDebt,
+    totalFutureInterest,
+    netWorth,
+    foir,
+    smallExpenses,
+    incomes,
+    properties,
+    loans,
+    buckets
   };
 }
 
@@ -122,19 +172,34 @@ export function monthlyIncome(income) {
 }
 
 export function loanRemaining(loan) {
-  return Math.max(0, (Number(loan.totalNeeded) || 0) - (Number(loan.amountPaid) || 0));
+  return normalizeLoan(loan).outstandingBalance;
 }
 
-export function loanTimeLeft(remaining, emi, t) {
+export function formatDurationMonths(months, t = translate) {
+  const m = Math.max(0, Math.round(Number(months) || 0));
+  if (m === 0) return t('loanComplete');
+  const years = Math.floor(m / 12);
+  const leftover = m % 12;
+  const monthLabel = (count, str) => (count === 1 ? str.replace(/\bmos\b/g, 'mo') : str);
+  if (!years) return monthLabel(m, t('loanMonthsLeft', { months: m }));
+  if (years === 1) return leftover ? monthLabel(leftover, t('loanOneYearMonthsLeft', { months: leftover })) : t('loanOneYearLeft');
+  if (!leftover) return t('loanYearsLeft', { years });
+  return monthLabel(leftover, t('loanYearsMonthsLeft', { years, months: leftover }));
+}
+
+export function loanTimeLeft(loanOrRemaining, emi, t = translate) {
+  if (loanOrRemaining && typeof loanOrRemaining === 'object') {
+    const sim = simulateAmortization(loanOrRemaining);
+    if (sim.neverPaysOff) return t('emiTooLow');
+    if (sim.months <= 0) return t('loanComplete');
+    const dur = formatDurationMonths(sim.months, t);
+    const payoff = formatPayoffDate(sim.months, state.language || 'en');
+    return `${dur} · ${t('payoffShort')}: ${payoff}`;
+  }
+  const remaining = Number(loanOrRemaining) || 0;
   if (remaining <= 0) return t('loanComplete');
   if (!(emi > 0)) return t('enterEmi');
-  const months = Math.ceil(remaining / emi);
-  const years = Math.floor(months / 12);
-  const leftoverMonths = months % 12;
-  if (!years) return t('loanMonthsLeft', { months });
-  if (years === 1) return leftoverMonths ? t('loanOneYearMonthsLeft', { months: leftoverMonths }) : t('loanOneYearLeft');
-  if (!leftoverMonths) return t('loanYearsLeft', { years });
-  return t('loanYearsMonthsLeft', { years, months: leftoverMonths });
+  return formatDurationMonths(Math.ceil(remaining / emi), t);
 }
 
 export function viewerLabel() {

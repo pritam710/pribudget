@@ -1,4 +1,4 @@
-import { escapeHtml, getTotals, iconSvg, itemAccess, itemDisplayName, monthlyIncome } from './access.js';
+import { escapeHtml, formatINR, getTotals, iconSvg, itemAccess, itemDisplayName, monthlyIncome } from './access.js';
 import {
   getAuthMode,
   getCloudUser,
@@ -11,9 +11,16 @@ import {
   signOutAccount,
   syncCloudNow
 } from './db.js';
+import {
+  applyOneEmiPayment,
+  calculateAutoEmi,
+  estimateEffectiveAprFromFlat,
+  normalizeLoan,
+  simulatePrepayment
+} from './finance.js';
 import { setLanguage, t, translateDom } from './i18n.js';
 import { renderLegalDialog } from './legal.js';
-import { renderApp } from './render.js';
+import { renderApp, renderScheduleRowsHtml, renderSimulatorResultsHtml } from './render.js';
 import {
   clearPinUnlocked,
   getSavedLanguage,
@@ -40,15 +47,25 @@ let accessDraft = null;
 let toastTimeout;
 let pinEntryBuffer = '';
 let pinVerifying = false;
+const loanSimState = new Map();
 
 const cloud = { configured: isCloudConfigured(), status: 'local', user: null, detail: '', mode: 'boot', authType: 'demo' };
+
+const ASSET_ICON_MAP = {
+  real_estate: 'home',
+  fd_rd: 'bank',
+  equity: 'chart',
+  gold: 'gold',
+  cash_bank: 'wallet',
+  other: 'record'
+};
 
 function getPinScope() {
   return cloud.user?.id || 'demo';
 }
 
 function renderContext() {
-  return { mode: cloud.mode, authType: cloud.authType, user: cloud.user, pinScope: getPinScope() };
+  return { mode: cloud.mode, authType: cloud.authType, user: cloud.user, pinScope: getPinScope(), simStateMap: loanSimState };
 }
 
 function updatePinDots() {
@@ -100,7 +117,7 @@ function persist() {
   saveState(stateSnapshot());
   renderApp(renderContext());
   renderCloudPanel();
-  if (activeDialog) drawDialog();
+  if (activeDialog && activeDialog.type === 'access') drawDialog();
 }
 
 function showToast(message, isError = false) {
@@ -124,6 +141,7 @@ function openDialog(type, context = {}) {
   activeDialog = { type, ...context };
   drawDialog();
   if (!dialog.open) dialog.showModal();
+  if (type === 'loan') syncLoanDialogPreview();
 }
 
 function closeDialog() {
@@ -135,44 +153,212 @@ function closeDialog() {
 function drawDialog() {
   if (!activeDialog) return;
   const { type } = activeDialog;
-  if (type === 'income') dialogContent.innerHTML = renderIncomeDialog();
-  else if (type === 'property') dialogContent.innerHTML = renderPropertyDialog();
-  else if (type === 'loan') dialogContent.innerHTML = renderLoanDialog();
+  if (type === 'income') dialogContent.innerHTML = renderIncomeDialog(activeDialog.item);
+  else if (type === 'property') dialogContent.innerHTML = renderPropertyDialog(activeDialog.item);
+  else if (type === 'loan') dialogContent.innerHTML = renderLoanDialog(activeDialog.item);
+  else if (type === 'bill') dialogContent.innerHTML = renderBillDialog(activeDialog.item);
+  else if (type === 'expense') dialogContent.innerHTML = renderExpenseDialog(activeDialog.item);
+  else if (type === 'part-payment') dialogContent.innerHTML = renderPartPaymentDialog(activeDialog.item);
+  else if (type === 'confirm-delete') dialogContent.innerHTML = renderConfirmDeleteDialog();
   else if (type === 'access') dialogContent.innerHTML = renderAccessDialog();
   else if (type === 'legal') dialogContent.innerHTML = renderLegalDialog(activeDialog.legal || 'privacy');
   else return;
   translateDom(dialogContent);
 }
 
-function dialogShell(title, fields, formName) {
+function dialogShell(title, fields, formName, submitLabel = '') {
   return `<div class="dialog-body"><div class="dialog-head"><div><p class="eyebrow">${escapeHtml(t('appName'))}</p><h2>${escapeHtml(title)}</h2></div><button class="icon-button" type="button" data-action="close-dialog" aria-label="${escapeHtml(t('cancel'))}">×</button></div>
-    <form class="dialog-form" data-form="${formName}">${fields}<div class="dialog-actions"><button class="button button-quiet" type="button" data-action="close-dialog">${escapeHtml(t('cancel'))}</button><button class="button button-primary" type="submit">${escapeHtml(t('save'))}</button></div></form></div>`;
+    <form class="dialog-form" data-form="${formName}">${fields}<div class="dialog-actions"><button class="button button-quiet" type="button" data-action="close-dialog">${escapeHtml(t('cancel'))}</button><button class="button button-primary" type="submit">${escapeHtml(submitLabel || t('save'))}</button></div></form></div>`;
 }
 
-function renderIncomeDialog() {
-  return dialogShell(t('addIncome'), `
-    <label class="field-group"><span>${escapeHtml(t('name'))}</span><input class="input" name="name" required placeholder="${escapeHtml(t('name'))}" /></label>
-    <label class="field-group"><span>${escapeHtml(t('type'))}</span><select class="input" name="type" id="incomeType"><option value="lending">${escapeHtml(t('typeLending'))}</option><option value="rental">${escapeHtml(t('typeRental'))}</option><option value="direct">${escapeHtml(t('typeDirect'))}</option></select></label>
-    <div class="field-grid income-fields" data-income-fields="lending"><label class="field-group"><span>${escapeHtml(t('principalGiven'))}</span><input class="input" name="principal" type="number" min="0" step="1" inputmode="numeric" value="125000" /></label><label class="field-group"><span>${escapeHtml(t('monthlyReceived'))}</span><input class="input" name="monthlyAmount" type="number" min="0" step="1" inputmode="numeric" value="4500" /></label></div>
-    <div class="field-grid income-fields hidden" data-income-fields="rental"><label class="field-group"><span>${escapeHtml(t('baseRent'))}</span><input class="input" name="baseRent" type="number" min="0" step="1" inputmode="numeric" value="9500" /></label><label class="field-group"><span>${escapeHtml(t('tenantLight'))}</span><input class="input" name="tenantLightBill" type="number" min="0" step="1" inputmode="numeric" value="1200" /></label></div>
-    <div class="income-fields hidden" data-income-fields="direct"><label class="field-group"><span>${escapeHtml(t('monthlyAmount'))}</span><input class="input" name="directAmount" type="number" min="0" step="1" inputmode="numeric" value="0" /></label></div>
+function renderIncomeDialog(existing = null) {
+  const isEdit = Boolean(existing);
+  const selectedType = existing?.type || 'direct';
+  const nameVal = existing ? itemDisplayName(existing) : '';
+  return dialogShell(t(isEdit ? 'editIncome' : 'addIncome'), `
+    <input type="hidden" name="id" value="${escapeHtml(existing?.id ?? '')}" />
+    <label class="field-group"><span>${escapeHtml(t('name'))}</span><input class="input" name="name" required value="${escapeHtml(nameVal)}" placeholder="${escapeHtml(t('name'))}" /></label>
+    <label class="field-group"><span>${escapeHtml(t('type'))}</span><select class="input" name="type" id="incomeType">
+      <option value="direct" ${selectedType === 'direct' ? 'selected' : ''}>${escapeHtml(t('typeDirect'))}</option>
+      <option value="rental" ${selectedType === 'rental' ? 'selected' : ''}>${escapeHtml(t('typeRental'))}</option>
+      <option value="lending" ${selectedType === 'lending' ? 'selected' : ''}>${escapeHtml(t('typeLending'))}</option>
+    </select></label>
+    <div class="field-grid income-fields ${selectedType === 'lending' ? '' : 'hidden'}" data-income-fields="lending">
+      <label class="field-group"><span>${escapeHtml(t('principalGiven'))}</span><input class="input" name="principal" type="number" min="0" step="1" inputmode="numeric" value="${Number(existing?.principal) || 0}" /></label>
+      <label class="field-group"><span>${escapeHtml(t('monthlyReceived'))}</span><input class="input" name="monthlyAmount" type="number" min="0" step="1" inputmode="numeric" value="${Number(existing?.monthlyAmount) || 0}" /></label>
+    </div>
+    <div class="field-grid income-fields ${selectedType === 'rental' ? '' : 'hidden'}" data-income-fields="rental">
+      <label class="field-group"><span>${escapeHtml(t('baseRent'))}</span><input class="input" name="baseRent" type="number" min="0" step="1" inputmode="numeric" value="${Number(existing?.baseRent) || 0}" /></label>
+      <label class="field-group"><span>${escapeHtml(t('tenantLight'))}</span><input class="input" name="tenantLightBill" type="number" min="0" step="1" inputmode="numeric" value="${Number(existing?.tenantLightBill) || 0}" /></label>
+    </div>
+    <div class="income-fields ${selectedType === 'direct' ? '' : 'hidden'}" data-income-fields="direct">
+      <label class="field-group"><span>${escapeHtml(t('monthlyAmount'))}</span><input class="input" name="directAmount" type="number" min="0" step="1" inputmode="numeric" value="${Number(existing?.monthlyAmount) || 0}" /></label>
+    </div>
+    <label class="field-group"><span>${escapeHtml(t('notesLabel'))}</span><input class="input" name="notes" maxlength="200" value="${escapeHtml(existing?.notes || '')}" /></label>
   `, 'income');
 }
 
-function renderPropertyDialog() {
-  return dialogShell(t('addProperty'), `
-    <div class="field-grid"><label class="field-group"><span>${escapeHtml(t('icon'))}</span><select class="input" name="icon"><option value="building">${escapeHtml(t('seedRentedProperty'))}</option><option value="home">${escapeHtml(t('seedFamilyHome'))}</option><option value="land">${escapeHtml(t('seedFamilyPlot'))}</option></select></label><label class="field-group"><span>${escapeHtml(t('name'))}</span><input class="input" name="name" required placeholder="${escapeHtml(t('name'))}" /></label></div>
-    <label class="field-group"><span>${escapeHtml(t('note'))}</span><input class="input" name="note" placeholder="${escapeHtml(t('note'))}" /></label>
-    <label class="field-group"><span>${escapeHtml(t('propertyValue'))}</span><input class="input" name="value" type="number" min="0" step="1" inputmode="numeric" value="0" /></label>
+function renderPropertyDialog(existing = null) {
+  const isEdit = Boolean(existing);
+  const assetType = existing?.assetType || 'real_estate';
+  const nameVal = existing ? itemDisplayName(existing) : '';
+  const noteVal = existing ? (existing.noteKey ? t(existing.noteKey) : existing.note || '') : '';
+  return dialogShell(t(isEdit ? 'editProperty' : 'addProperty'), `
+    <input type="hidden" name="id" value="${escapeHtml(existing?.id ?? '')}" />
+    <div class="field-grid">
+      <label class="field-group"><span>${escapeHtml(t('assetType'))}</span><select class="input" name="assetType" id="assetTypeSelect">
+        <option value="real_estate" ${assetType === 'real_estate' ? 'selected' : ''}>${escapeHtml(t('assetTypeRealEstate'))}</option>
+        <option value="fd_rd" ${assetType === 'fd_rd' ? 'selected' : ''}>${escapeHtml(t('assetTypeFdRd'))}</option>
+        <option value="equity" ${assetType === 'equity' ? 'selected' : ''}>${escapeHtml(t('assetTypeEquity'))}</option>
+        <option value="gold" ${assetType === 'gold' ? 'selected' : ''}>${escapeHtml(t('assetTypeGold'))}</option>
+        <option value="cash_bank" ${assetType === 'cash_bank' ? 'selected' : ''}>${escapeHtml(t('assetTypeCashBank'))}</option>
+        <option value="other" ${assetType === 'other' ? 'selected' : ''}>${escapeHtml(t('assetTypeOther'))}</option>
+      </select></label>
+      <label class="field-group"><span>${escapeHtml(t('icon'))}</span><select class="input" name="icon" id="assetIconSelect">
+        <option value="home" ${existing?.icon === 'home' ? 'selected' : ''}>${escapeHtml(t('seedFamilyHome'))}</option>
+        <option value="building" ${existing?.icon === 'building' ? 'selected' : ''}>${escapeHtml(t('seedRentedProperty'))}</option>
+        <option value="land" ${existing?.icon === 'land' ? 'selected' : ''}>${escapeHtml(t('assetTypeRealEstate'))}</option>
+        <option value="bank" ${existing?.icon === 'bank' ? 'selected' : ''}>${escapeHtml(t('assetTypeFdRd'))}</option>
+        <option value="chart" ${existing?.icon === 'chart' ? 'selected' : ''}>${escapeHtml(t('assetTypeEquity'))}</option>
+        <option value="gold" ${existing?.icon === 'gold' ? 'selected' : ''}>${escapeHtml(t('assetTypeGold'))}</option>
+        <option value="wallet" ${existing?.icon === 'wallet' ? 'selected' : ''}>${escapeHtml(t('assetTypeCashBank'))}</option>
+        <option value="record" ${existing?.icon === 'record' ? 'selected' : ''}>${escapeHtml(t('assetTypeOther'))}</option>
+      </select></label>
+    </div>
+    <label class="field-group"><span>${escapeHtml(t('name'))}</span><input class="input" name="name" required value="${escapeHtml(nameVal)}" placeholder="${escapeHtml(t('name'))}" /></label>
+    <label class="field-group"><span>${escapeHtml(t('propertyValue'))}</span><input class="input" name="value" type="number" min="0" step="1" inputmode="numeric" required value="${Number(existing?.value) || 0}" /></label>
+    <label class="field-group"><span>${escapeHtml(t('notesLabel'))}</span><input class="input" name="note" maxlength="200" value="${escapeHtml(noteVal)}" /></label>
   `, 'property');
 }
 
-function renderLoanDialog() {
-  return dialogShell(`${t('add')} · ${t('navLoans')}`, `
-    <div class="field-grid"><label class="field-group"><span>${escapeHtml(t('icon'))}</span><select class="input" name="icon"><option value="home">${escapeHtml(t('seedHouseLoan'))}</option><option value="hand">${escapeHtml(t('seedPersonalLoan'))}</option><option value="device">${escapeHtml(t('seedGadgetLoan'))}</option><option value="vehicle">${escapeHtml(t('seedVehicleLoan'))}</option></select></label><label class="field-group"><span>${escapeHtml(t('name'))}</span><input class="input" name="title" required placeholder="${escapeHtml(t('name'))}" /></label></div>
-    <div class="field-grid"><label class="field-group"><span>${escapeHtml(t('totalNeeded'))}</span><input class="input" name="totalNeeded" type="number" min="0" step="1" inputmode="numeric" value="0" /></label><label class="field-group"><span>${escapeHtml(t('amountPaid'))}</span><input class="input" name="amountPaid" type="number" min="0" step="1" inputmode="numeric" value="0" /></label></div>
-    <label class="field-group"><span>${escapeHtml(t('monthlyEmi'))}</span><input class="input" name="monthlyEmi" type="number" min="0" step="1" inputmode="numeric" value="0" /></label>
+function renderLoanDialog(existing = null) {
+  const isEdit = Boolean(existing);
+  const loan = existing ? normalizeLoan(existing) : {
+    id: '',
+    icon: 'home',
+    title: '',
+    lender: '',
+    loanType: 'reducing',
+    originalPrincipal: 500000,
+    outstandingBalance: 500000,
+    annualRate: 9.0,
+    tenureMonths: 60,
+    compounding: 'monthly',
+    startDate: new Date().toISOString().slice(0, 10),
+    manualEmi: false,
+    monthlyEmi: calculateAutoEmi({ loanType: 'reducing', originalPrincipal: 500000, outstandingBalance: 500000, annualRate: 9.0, tenureMonths: 60, compounding: 'monthly' }),
+    notes: ''
+  };
+  const titleVal = existing ? itemDisplayName(existing) : '';
+
+  return dialogShell(t(isEdit ? 'editLoan' : 'addLoan'), `
+    <input type="hidden" name="id" value="${escapeHtml(loan.id)}" />
+    <div class="field-grid">
+      <label class="field-group"><span>${escapeHtml(t('loanName'))}</span><input class="input" name="title" required value="${escapeHtml(titleVal)}" placeholder="${escapeHtml(t('loanName'))}" /></label>
+      <label class="field-group"><span>${escapeHtml(t('lenderName'))}</span><input class="input" name="lender" maxlength="100" value="${escapeHtml(loan.lender)}" placeholder="${escapeHtml(t('lenderName'))}" /></label>
+    </div>
+    <div class="field-grid">
+      <label class="field-group"><span>${escapeHtml(t('loanType'))}</span><select class="input" name="loanType" id="loanTypeInput">
+        <option value="reducing" ${loan.loanType === 'reducing' ? 'selected' : ''}>${escapeHtml(t('loanTypeReducing'))}</option>
+        <option value="interest_only" ${loan.loanType === 'interest_only' ? 'selected' : ''}>${escapeHtml(t('loanTypeInterestOnly'))}</option>
+        <option value="flat" ${loan.loanType === 'flat' ? 'selected' : ''}>${escapeHtml(t('loanTypeFlat'))}</option>
+      </select></label>
+      <label class="field-group"><span>${escapeHtml(t('icon'))}</span><select class="input" name="icon">
+        <option value="home" ${loan.icon === 'home' ? 'selected' : ''}>${escapeHtml(t('seedHouseLoan'))}</option>
+        <option value="hand" ${loan.icon === 'hand' ? 'selected' : ''}>${escapeHtml(t('loanTypeInterestOnly'))}</option>
+        <option value="vehicle" ${loan.icon === 'vehicle' ? 'selected' : ''}>${escapeHtml(t('seedVehicleLoan'))}</option>
+        <option value="device" ${loan.icon === 'device' ? 'selected' : ''}>${escapeHtml(t('seedGadgetLoan'))}</option>
+        <option value="bank" ${loan.icon === 'bank' ? 'selected' : ''}>${escapeHtml(t('lenderName'))}</option>
+        <option value="wallet" ${loan.icon === 'wallet' ? 'selected' : ''}>${escapeHtml(t('assetTypeOther'))}</option>
+      </select></label>
+    </div>
+    <div class="field-grid">
+      <label class="field-group"><span>${escapeHtml(t('originalPrincipal'))}</span><input class="input" name="originalPrincipal" id="loanPrincipalInput" type="number" min="0" step="1" inputmode="numeric" required value="${loan.originalPrincipal}" /></label>
+      <label class="field-group"><span>${escapeHtml(t('outstandingBalance'))}</span><input class="input" name="outstandingBalance" id="loanBalanceInput" type="number" min="0" step="1" inputmode="numeric" required value="${loan.outstandingBalance}" /></label>
+    </div>
+    <div class="field-grid">
+      <label class="field-group"><span>${escapeHtml(t('annualRate'))}</span><input class="input" name="annualRate" id="loanRateInput" type="number" min="0" max="100" step="0.01" inputmode="decimal" required value="${loan.annualRate}" /></label>
+      <label class="field-group"><span>${escapeHtml(t('tenureMonths'))}</span><input class="input" name="tenureMonths" id="loanTenureInput" type="number" min="1" max="600" step="1" inputmode="numeric" required value="${loan.tenureMonths}" /></label>
+    </div>
+    <div class="field-grid">
+      <label class="field-group"><span>${escapeHtml(t('compounding'))}</span><select class="input" name="compounding" id="loanCompoundingInput">
+        <option value="monthly" ${loan.compounding === 'monthly' ? 'selected' : ''}>${escapeHtml(t('compoundingMonthly'))}</option>
+        <option value="quarterly" ${loan.compounding === 'quarterly' ? 'selected' : ''}>${escapeHtml(t('compoundingQuarterly'))}</option>
+        <option value="annually" ${loan.compounding === 'annually' ? 'selected' : ''}>${escapeHtml(t('compoundingAnnually'))}</option>
+      </select></label>
+      <label class="field-group"><span>${escapeHtml(t('startDate'))}</span><input class="input" name="startDate" type="date" value="${escapeHtml(loan.startDate)}" /></label>
+    </div>
+    <div class="emi-calc-box">
+      <p class="emi-calc-line" id="loanAutoEmiPreview"></p>
+      <p class="apr-note" id="loanFlatAprPreview" hidden></p>
+      <label class="check-row compact-check-row">
+        <span>${escapeHtml(t('manualEmiToggle'))}</span>
+        <input type="checkbox" name="manualEmi" id="loanManualEmiToggle" ${loan.manualEmi ? 'checked' : ''} />
+      </label>
+      <label class="field-group">
+        <span>${escapeHtml(t('loanSummary'))} (₹)</span>
+        <input class="input money-input" name="monthlyEmi" id="loanEmiInput" type="number" min="0" step="1" inputmode="numeric" value="${loan.monthlyEmi}" ${loan.manualEmi ? '' : 'readonly'} />
+      </label>
+    </div>
+    <label class="field-group"><span>${escapeHtml(t('notesLabel'))}</span><input class="input" name="notes" maxlength="240" value="${escapeHtml(loan.notes)}" /></label>
   `, 'loan');
+}
+
+function renderBillDialog(existing = null) {
+  const isEdit = Boolean(existing);
+  const nameVal = existing ? itemDisplayName(existing) : '';
+  const iconVal = existing?.icon || 'record';
+  return dialogShell(t(isEdit ? 'editBill' : 'addBill'), `
+    <input type="hidden" name="id" value="${escapeHtml(existing?.id ?? '')}" />
+    <div class="field-grid">
+      <label class="field-group"><span>${escapeHtml(t('name'))}</span><input class="input" name="name" required value="${escapeHtml(nameVal)}" placeholder="${escapeHtml(t('name'))}" /></label>
+      <label class="field-group"><span>${escapeHtml(t('icon'))}</span><select class="input" name="icon">
+        <option value="basket" ${iconVal === 'basket' ? 'selected' : ''}>${escapeHtml(t('branchGroceries'))}</option>
+        <option value="bolt" ${iconVal === 'bolt' ? 'selected' : ''}>${escapeHtml(t('branchElectricity'))}</option>
+        <option value="flame" ${iconVal === 'flame' ? 'selected' : ''}>${escapeHtml(t('branchGas'))}</option>
+        <option value="vehicle" ${iconVal === 'vehicle' ? 'selected' : ''}>${escapeHtml(t('branchFuel'))}</option>
+        <option value="medical" ${iconVal === 'medical' ? 'selected' : ''}>${escapeHtml(t('branchMedical'))}</option>
+        <option value="wallet" ${iconVal === 'wallet' ? 'selected' : ''}>${escapeHtml(t('branchAllowance'))}</option>
+        <option value="activity" ${iconVal === 'activity' ? 'selected' : ''}>${escapeHtml(t('gymDiet'))}</option>
+        <option value="record" ${iconVal === 'record' ? 'selected' : ''}>${escapeHtml(t('assetTypeOther'))}</option>
+      </select></label>
+    </div>
+    <label class="field-group"><span>${escapeHtml(t('amount'))}</span><input class="input money-input" name="amount" type="number" min="0" step="1" inputmode="numeric" required value="${Number(existing?.amount) || 0}" /></label>
+    <label class="field-group"><span>${escapeHtml(t('notesLabel'))}</span><input class="input" name="notes" maxlength="200" value="${escapeHtml(existing?.notes || '')}" /></label>
+  `, 'bill');
+}
+
+function renderExpenseDialog(existing = null) {
+  const nameVal = existing ? itemDisplayName(existing) : '';
+  return dialogShell(t('editExpense'), `
+    <input type="hidden" name="id" value="${escapeHtml(existing?.id ?? '')}" />
+    <label class="field-group"><span>${escapeHtml(t('expenseName'))}</span><input class="input" name="name" required value="${escapeHtml(nameVal)}" /></label>
+    <label class="field-group"><span>${escapeHtml(t('expenseAmount'))}</span><input class="input money-input" name="amount" type="number" min="0" step="1" inputmode="numeric" required value="${Number(existing?.amount) || 0}" /></label>
+  `, 'expense-edit');
+}
+
+function renderPartPaymentDialog(existing) {
+  const loan = normalizeLoan(existing);
+  return dialogShell(t('partPaymentTitle'), `
+    <input type="hidden" name="id" value="${escapeHtml(loan.id)}" />
+    <p class="muted">${escapeHtml(itemDisplayName(loan))} · ${escapeHtml(t('remainingBalance'))}: <strong class="money">${formatINR(loan.outstandingBalance)}</strong></p>
+    <label class="field-group"><span>${escapeHtml(t('partPaymentAmount'))}</span><input class="input money-input" name="amount" type="number" min="1" max="${Math.max(1, loan.outstandingBalance)}" step="1" inputmode="numeric" required value="${Math.min(10000, loan.outstandingBalance)}" /></label>
+  `, 'part-payment', t('save'));
+}
+
+function renderConfirmDeleteDialog() {
+  const { label } = activeDialog;
+  return `<div class="dialog-body">
+    <div class="dialog-head">
+      <div><p class="eyebrow">${escapeHtml(t('appName'))}</p><h2>${escapeHtml(t('confirmDeleteTitle'))}</h2></div>
+      <button class="icon-button" type="button" data-action="close-dialog" aria-label="${escapeHtml(t('cancel'))}">×</button>
+    </div>
+    <p class="confirm-copy">${escapeHtml(t('confirmDeleteMessage', { name: label || '' }))}</p>
+    <div class="dialog-actions">
+      <button class="button button-quiet" type="button" data-action="close-dialog">${escapeHtml(t('cancel'))}</button>
+      <button class="button button-danger" type="button" data-action="confirm-delete-now">${iconSvg('trash')} ${escapeHtml(t('delete'))}</button>
+    </div>
+  </div>`;
 }
 
 function renderAccessDialog() {
@@ -184,6 +370,70 @@ function renderAccessDialog() {
   return `<div class="dialog-body"><div class="dialog-head"><div><p class="eyebrow">${escapeHtml(t('editAccess'))}</p><h2>${escapeHtml(itemDisplayName(item))}</h2></div><button class="icon-button" type="button" data-action="close-dialog" aria-label="${escapeHtml(t('cancel'))}">×</button></div>
     <div class="access-options"><label class="check-row access-option-private"><span>${escapeHtml(t('privateAccess'))}</span><input type="checkbox" data-access-private ${accessDraft.private ? 'checked' : ''} /></label><h3>${escapeHtml(t('shareGroups'))}</h3>${groupRows}<h3>${escapeHtml(t('sharePeople'))}</h3>${memberRows}</div>
     <div class="dialog-actions"><button class="button button-quiet" type="button" data-action="close-dialog">${escapeHtml(t('cancel'))}</button><button class="button button-primary" type="button" data-action="save-access">${escapeHtml(t('saveAccess'))}</button></div></div>`;
+}
+
+function syncLoanDialogPreview() {
+  const form = dialogContent.querySelector('form[data-form="loan"]');
+  if (!form) return;
+  const loanType = form.elements.loanType?.value || 'reducing';
+  const originalPrincipal = Number(form.elements.originalPrincipal?.value) || 0;
+  const outstandingBalance = Number(form.elements.outstandingBalance?.value) || 0;
+  const annualRate = Number(form.elements.annualRate?.value) || 0;
+  const tenureMonths = Math.max(1, Number(form.elements.tenureMonths?.value) || 1);
+  const compounding = form.elements.compounding?.value || 'monthly';
+  const manual = Boolean(form.elements.manualEmi?.checked);
+
+  const autoEmi = calculateAutoEmi({ loanType, originalPrincipal, outstandingBalance, annualRate, tenureMonths, compounding });
+  const previewEl = document.getElementById('loanAutoEmiPreview');
+  const emiInput = document.getElementById('loanEmiInput');
+  const aprEl = document.getElementById('loanFlatAprPreview');
+
+  if (previewEl) previewEl.textContent = t('autoEmiNote', { emi: formatINR(autoEmi) });
+  if (emiInput) {
+    emiInput.readOnly = !manual;
+    if (!manual) emiInput.value = autoEmi;
+  }
+  if (aprEl) {
+    if (loanType === 'flat' && originalPrincipal > 0) {
+      const pmt = manual ? (Number(emiInput?.value) || autoEmi) : autoEmi;
+      const eff = estimateEffectiveAprFromFlat(originalPrincipal, pmt, tenureMonths);
+      aprEl.textContent = t('effectiveAprNote', { rate: eff.toFixed(1) });
+      aprEl.hidden = false;
+    } else {
+      aprEl.hidden = true;
+    }
+  }
+}
+
+function updateLoanSimulatorDom(loanId) {
+  const rawLoan = findItem('loans', loanId);
+  if (!rawLoan) return;
+  const loan = normalizeLoan(rawLoan);
+  const simState = loanSimState.get(String(loanId)) || { extraMonthly: 0, mode: 'tenure' };
+  const effectiveMode = loan.loanType === 'reducing' ? simState.mode : 'tenure';
+  const simResult = simulatePrepayment(loan, { extraMonthly: simState.extraMonthly, mode: effectiveMode });
+
+  const readout = document.querySelector(`[data-sim-readout="${loanId}"]`);
+  if (readout) readout.textContent = `+${formatINR(simState.extraMonthly)}/mo`;
+
+  const resultsContainer = document.querySelector(`[data-sim-results="${loanId}"]`);
+  if (resultsContainer) resultsContainer.innerHTML = renderSimulatorResultsHtml(simResult, loan);
+
+  const noteEl = document.querySelector(`[data-sim-note="${loanId}"]`);
+  if (noteEl) {
+    const noteText = loan.loanType === 'interest_only'
+      ? t('prepayBulletNote')
+      : loan.loanType === 'flat'
+        ? t('prepayFlatNote')
+        : effectiveMode === 'reduce_emi' && simState.extraMonthly > 0
+          ? t('prepayRecastBasis', { lump: formatINR(simResult.lumpSumEquivalent) })
+          : '';
+    noteEl.textContent = noteText;
+    noteEl.hidden = !noteText;
+  }
+
+  const tbody = document.querySelector(`[data-sim-schedule="${loanId}"]`);
+  if (tbody) tbody.innerHTML = renderScheduleRowsHtml(simResult.simulated.schedule);
 }
 
 function updateAccessDraft(target) {
@@ -238,8 +488,13 @@ function stepAmount(button) {
   setAmount(collection, id, field, Math.max(0, (Number(item[field]) || 0) + Number(button.dataset.step || 0)));
 }
 
-function deleteItem(collection, id) {
-  if (!window.confirm(t('confirmDelete'))) return;
+function requestDeleteItem(collection, id) {
+  const item = findItem(collection, id);
+  const label = item ? (itemDisplayName(item) || item.month || '') : '';
+  openDialog('confirm-delete', { collection, id, label });
+}
+
+function executeDelete(collection, id) {
   if (collection === 'groups') {
     state.groups = state.groups.filter(group => group.id !== id);
     state.members.forEach(person => { person.groupIds = (person.groupIds || []).filter(groupId => groupId !== id); });
@@ -257,37 +512,180 @@ function deleteItem(collection, id) {
     if (state.viewerRole === id) state.viewerRole = 'self';
   } else {
     state[collection] = (state[collection] || []).filter(item => String(item.id) !== String(id));
+    if (collection === 'loans') loanSimState.delete(String(id));
   }
-  persist();
-}
-
-function addIncome(form) {
-  const values = new FormData(form);
-  const type = values.get('type');
-  const name = String(values.get('name') || '').trim();
-  const principal = Number(values.get('principal')) || 0;
-  const baseRent = Number(values.get('baseRent')) || 0;
-  const tenantLightBill = Number(values.get('tenantLightBill')) || 0;
-  const monthlyAmount = type === 'rental' ? baseRent + tenantLightBill : type === 'lending' ? Number(values.get('monthlyAmount')) || 0 : Number(values.get('directAmount')) || 0;
-  const id = Date.now();
-  state.incomes.unshift({ id, name, type, principal, baseRent, tenantLightBill, monthlyAmount, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
   closeDialog();
   persist();
-  openDialog('access', { collection: 'incomes', id });
+  showToast(t('deletedToast'));
 }
 
-function addProperty(form) {
+function saveIncomeForm(form) {
   const values = new FormData(form);
+  const existingId = String(values.get('id') || '').trim();
+  const type = String(values.get('type') || 'direct');
+  const name = String(values.get('name') || '').trim();
+  const principal = Math.max(0, Number(values.get('principal')) || 0);
+  const baseRent = Math.max(0, Number(values.get('baseRent')) || 0);
+  const tenantLightBill = Math.max(0, Number(values.get('tenantLightBill')) || 0);
+  const monthlyAmount = type === 'rental'
+    ? baseRent + tenantLightBill
+    : type === 'lending'
+      ? Math.max(0, Number(values.get('monthlyAmount')) || 0)
+      : Math.max(0, Number(values.get('directAmount')) || 0);
+  const notes = String(values.get('notes') || '').trim();
+
+  if (existingId) {
+    const existing = findItem('incomes', existingId);
+    if (existing) {
+      delete existing.nameKey;
+      Object.assign(existing, { name, type, principal, baseRent, tenantLightBill, monthlyAmount, notes });
+    }
+    closeDialog();
+    persist();
+    showToast(t('savedToast'));
+    return;
+  }
+
   const id = Date.now();
-  state.properties.unshift({ id, icon: String(values.get('icon') || 'building'), name: String(values.get('name') || '').trim(), note: String(values.get('note') || '').trim(), value: Number(values.get('value')) || 0, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
-  closeDialog(); persist(); openDialog('access', { collection: 'properties', id });
+  state.incomes.unshift({ id, name, type, principal, baseRent, tenantLightBill, monthlyAmount, notes, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+  closeDialog();
+  persist();
+  showToast(t('savedToast'));
 }
 
-function addLoan(form) {
+function savePropertyForm(form) {
   const values = new FormData(form);
+  const existingId = String(values.get('id') || '').trim();
+  const assetType = String(values.get('assetType') || 'real_estate');
+  const icon = String(values.get('icon') || ASSET_ICON_MAP[assetType] || 'home');
+  const name = String(values.get('name') || '').trim();
+  const note = String(values.get('note') || '').trim();
+  const value = Math.max(0, Number(values.get('value')) || 0);
+
+  if (existingId) {
+    const existing = findItem('properties', existingId);
+    if (existing) {
+      delete existing.nameKey;
+      delete existing.noteKey;
+      Object.assign(existing, { assetType, icon, name, note, value });
+    }
+    closeDialog();
+    persist();
+    showToast(t('savedToast'));
+    return;
+  }
+
   const id = Date.now();
-  state.loans.unshift({ id, icon: String(values.get('icon') || 'home'), title: String(values.get('title') || '').trim(), totalNeeded: Number(values.get('totalNeeded')) || 0, amountPaid: Number(values.get('amountPaid')) || 0, monthlyEmi: Number(values.get('monthlyEmi')) || 0, open: true, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
-  closeDialog(); persist(); openDialog('access', { collection: 'loans', id });
+  state.properties.unshift({ id, assetType, icon, name, note, value, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+  closeDialog();
+  persist();
+  showToast(t('savedToast'));
+}
+
+function saveLoanForm(form) {
+  const values = new FormData(form);
+  const existingId = String(values.get('id') || '').trim();
+  const loanType = String(values.get('loanType') || 'reducing');
+  const compounding = String(values.get('compounding') || 'monthly');
+  const originalPrincipal = Math.max(0, Number(values.get('originalPrincipal')) || 0);
+  const outstandingBalance = Math.max(0, Number(values.get('outstandingBalance')) || 0);
+  const annualRate = Math.max(0, Number(values.get('annualRate')) || 0);
+  const tenureMonths = Math.max(1, Math.round(Number(values.get('tenureMonths')) || 60));
+  const manualEmi = Boolean(form.elements.manualEmi?.checked);
+  const autoEmi = calculateAutoEmi({ loanType, originalPrincipal, outstandingBalance, annualRate, tenureMonths, compounding });
+  const monthlyEmi = manualEmi ? Math.max(0, Math.round(Number(values.get('monthlyEmi')) || 0)) : autoEmi;
+
+  const payload = {
+    icon: String(values.get('icon') || 'home'),
+    title: String(values.get('title') || '').trim(),
+    lender: String(values.get('lender') || '').trim(),
+    loanType,
+    compounding,
+    originalPrincipal,
+    outstandingBalance,
+    totalNeeded: originalPrincipal,
+    amountPaid: Math.max(0, originalPrincipal - outstandingBalance),
+    annualRate,
+    tenureMonths,
+    manualEmi,
+    monthlyEmi,
+    startDate: String(values.get('startDate') || '').trim(),
+    notes: String(values.get('notes') || '').trim()
+  };
+
+  if (existingId) {
+    const existing = findItem('loans', existingId);
+    if (existing) {
+      delete existing.nameKey;
+      Object.assign(existing, payload);
+    }
+    closeDialog();
+    persist();
+    showToast(t('savedToast'));
+    return;
+  }
+
+  const id = Date.now();
+  state.loans.unshift({ id, ...payload, open: true, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+  closeDialog();
+  persist();
+  showToast(t('savedToast'));
+}
+
+function saveBillForm(form) {
+  const values = new FormData(form);
+  const existingId = String(values.get('id') || '').trim();
+  const name = String(values.get('name') || '').trim();
+  const icon = String(values.get('icon') || 'record');
+  const amount = Math.max(0, Number(values.get('amount')) || 0);
+  const notes = String(values.get('notes') || '').trim();
+
+  if (existingId) {
+    const existing = findItem('buckets', existingId);
+    if (existing) {
+      delete existing.nameKey;
+      Object.assign(existing, { name, icon, amount, notes });
+    }
+    closeDialog();
+    persist();
+    showToast(t('savedToast'));
+    return;
+  }
+
+  const id = Date.now();
+  state.buckets.push({ id, icon, name, amount, notes, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+  closeDialog();
+  persist();
+  showToast(t('savedToast'));
+}
+
+function saveExpenseEditForm(form) {
+  const values = new FormData(form);
+  const existing = findItem('smallExpenses', values.get('id'));
+  if (!existing) return;
+  delete existing.nameKey;
+  existing.name = String(values.get('name') || '').trim();
+  existing.amount = Math.max(0, Number(values.get('amount')) || 0);
+  closeDialog();
+  persist();
+  showToast(t('savedToast'));
+}
+
+function savePartPaymentForm(form) {
+  const values = new FormData(form);
+  const existing = findItem('loans', values.get('id'));
+  if (!existing) return;
+  const amount = Math.max(0, Number(values.get('amount')) || 0);
+  const norm = normalizeLoan(existing);
+  const applied = Math.min(norm.outstandingBalance, amount);
+  existing.outstandingBalance = Math.max(0, Math.round(norm.outstandingBalance - applied));
+  existing.amountPaid = Math.max(0, Math.round(norm.originalPrincipal - existing.outstandingBalance));
+  if (!norm.manualEmi && norm.loanType === 'interest_only') {
+    existing.monthlyEmi = calculateAutoEmi({ ...norm, outstandingBalance: existing.outstandingBalance });
+  }
+  closeDialog();
+  persist();
+  showToast(t('partPaymentApplied', { amount: formatINR(applied) }));
 }
 
 async function handlePinForm(formType, form) {
@@ -345,9 +743,12 @@ async function handlePinDigitInput(digit) {
 
 function handleFormSubmit(form) {
   const formType = form.dataset.form;
-  if (formType === 'income') return addIncome(form);
-  if (formType === 'property') return addProperty(form);
-  if (formType === 'loan') return addLoan(form);
+  if (formType === 'income') return saveIncomeForm(form);
+  if (formType === 'property') return savePropertyForm(form);
+  if (formType === 'loan') return saveLoanForm(form);
+  if (formType === 'bill') return saveBillForm(form);
+  if (formType === 'expense-edit') return saveExpenseEditForm(form);
+  if (formType === 'part-payment') return savePartPaymentForm(form);
   if (formType === 'pin-enable' || formType === 'pin-change') return handlePinForm(formType, form);
 
   const values = new FormData(form);
@@ -366,7 +767,7 @@ function handleFormSubmit(form) {
   }
   if (formType === 'small-expense') {
     state.smallExpenses.unshift({ id: Date.now(), name: String(values.get('name') || '').trim(), amount: Math.max(0, Number(values.get('amount')) || 0), sharedWith: { private: false, groups: ['grp_family'], members: [] } });
-    persist(); return;
+    form.reset(); persist(); return;
   }
   if (formType === 'grocery-item') {
     const groceries = state.buckets.find(bucket => bucket.householdKey === 'groceries');
@@ -468,14 +869,22 @@ function setLanguagePreference(language) {
 function handleAction(action, target) {
   if (action === 'go-settings') return setPage('settings');
   if (action === 'add-income') return openDialog('income');
+  if (action === 'edit-income') return openDialog('income', { item: findItem('incomes', target.dataset.id) });
   if (action === 'add-property') return openDialog('property');
+  if (action === 'edit-property') return openDialog('property', { item: findItem('properties', target.dataset.id) });
   if (action === 'add-loan') return openDialog('loan');
+  if (action === 'edit-loan') return openDialog('loan', { item: findItem('loans', target.dataset.id) });
+  if (action === 'add-bill') return openDialog('bill');
+  if (action === 'edit-bill') return openDialog('bill', { item: findItem('buckets', target.dataset.id) });
+  if (action === 'edit-expense') return openDialog('expense', { item: findItem('smallExpenses', target.dataset.id) });
+  if (action === 'part-payment') return openDialog('part-payment', { item: findItem('loans', target.dataset.id) });
   if (action === 'close-dialog') return closeDialog();
+  if (action === 'confirm-delete-now') return executeDelete(activeDialog?.collection, activeDialog?.id);
   if (action === 'edit-access') return openDialog('access', { collection: target.dataset.collection, id: target.dataset.id });
   if (action === 'save-access') return saveAccess();
   if (action === 'step-value') return stepAmount(target);
   if (action === 'edit-value') return;
-  if (action === 'delete-item') return deleteItem(target.dataset.collection, target.dataset.id);
+  if (action === 'delete-item') return requestDeleteItem(target.dataset.collection, target.dataset.id);
   if (action === 'settle-short-loan') {
     const item = findItem('shortLoans', target.dataset.id);
     if (item && !item.settledAt) { item.settledAt = new Date().toISOString(); persist(); }
@@ -488,7 +897,25 @@ function handleAction(action, target) {
   }
   if (action === 'emi-paid') {
     const loan = findItem('loans', target.dataset.id);
-    if (loan) { loan.amountPaid = Math.min(loan.totalNeeded, loan.amountPaid + loan.monthlyEmi); persist(); }
+    if (loan) {
+      const updated = applyOneEmiPayment(loan);
+      loan.outstandingBalance = updated.outstandingBalance;
+      loan.amountPaid = updated.amountPaid;
+      persist();
+      showToast(t('emiLoggedToast', { principal: formatINR(updated.principalPaid), interest: formatINR(updated.interestPaid) }));
+    }
+    return;
+  }
+  if (action === 'sim-mode') {
+    const id = String(target.dataset.id);
+    const mode = target.dataset.mode === 'reduce_emi' ? 'reduce_emi' : 'tenure';
+    const current = loanSimState.get(id) || { extraMonthly: 0, mode: 'tenure' };
+    loanSimState.set(id, { ...current, mode });
+    const container = target.closest('.segmented');
+    container?.querySelectorAll('[data-action="sim-mode"]').forEach(btn => {
+      btn.classList.toggle('is-selected', btn === target);
+    });
+    updateLoanSimulatorDom(id);
     return;
   }
   if (action === 'preview-role') { state.viewerRole = target.dataset.role; state.activePage = 'overview'; persist(); return; }
@@ -533,6 +960,7 @@ function resetLedger() {
   if (!window.confirm(t(cloud.mode === 'private' ? 'clearPrivateData' : 'confirmReset'))) return;
   if (cloud.mode === 'private') Object.assign(state, createPrivateStarterState());
   else Object.assign(state, structuredClone(DEFAULT_STATE));
+  loanSimState.clear();
   state.updatedAt = new Date().toISOString();
   saveState(stateSnapshot());
   setLanguage(state.language);
@@ -604,6 +1032,21 @@ document.addEventListener('keydown', event => {
   }
 });
 
+document.addEventListener('input', event => {
+  const target = event.target;
+  if (target.matches('[data-sim-slider]')) {
+    const id = String(target.dataset.simSlider);
+    const extraMonthly = Math.max(0, Number(target.value) || 0);
+    const current = loanSimState.get(id) || { extraMonthly: 0, mode: 'tenure' };
+    loanSimState.set(id, { ...current, extraMonthly });
+    updateLoanSimulatorDom(id);
+    return;
+  }
+  if (target.closest('form[data-form="loan"]')) {
+    syncLoanDialogPreview();
+  }
+});
+
 document.addEventListener('change', event => {
   const target = event.target;
   if (target.matches('[data-action="toggle-grocery-item"]')) {
@@ -619,15 +1062,27 @@ document.addEventListener('change', event => {
     const selected = target.value;
     dialogContent.querySelectorAll('[data-income-fields]').forEach(section => section.classList.toggle('hidden', section.dataset.incomeFields !== selected));
   }
+  if (target.id === 'assetTypeSelect') {
+    const iconSelect = document.getElementById('assetIconSelect');
+    if (iconSelect && ASSET_ICON_MAP[target.value]) iconSelect.value = ASSET_ICON_MAP[target.value];
+  }
+  if (target.closest('form[data-form="loan"]')) {
+    syncLoanDialogPreview();
+  }
 });
 
 function validateForm(form) {
   for (const input of form.querySelectorAll('input[type="number"]')) {
+    if (input.value === '' && !input.required) continue;
     const amount = Number(input.value);
     const minimum = Number(input.min || 0);
     input.setCustomValidity(!Number.isFinite(amount) || amount < minimum ? t('invalidAmount') : '');
   }
   for (const input of form.querySelectorAll('input[type="date"]')) {
+    if (!input.value && !input.required) {
+      input.setCustomValidity('');
+      continue;
+    }
     const value = input.value;
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
     const parts = match?.slice(1).map(Number);
@@ -672,7 +1127,6 @@ async function bootApp() {
     return;
   }
 
-  // If no mode query is specified, auto-restore any persistent signed-in session across restarts/reloads.
   if (requestedMode !== 'private') {
     const existing = await getPersistentSessionUser();
     if (!existing) {

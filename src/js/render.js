@@ -1,16 +1,21 @@
 import {
+  assetTypeLabel,
   canViewerSee,
+  compoundingLabel,
   escapeHtml,
+  formatDurationMonths,
   formatINR,
   getTotals,
   iconSvg,
   itemDisplayName,
   loanRemaining,
   loanTimeLeft,
+  loanTypeLabel,
   monthlyIncome,
   sharingLabel,
   viewerLabel
 } from './access.js';
+import { formatPayoffDate, normalizeLoan, simulateAmortization, simulatePrepayment } from './finance.js';
 import { t, translateDom } from './i18n.js';
 import { hasPinEnabled, saveThemePreference } from './security.js';
 import { state } from './state.js';
@@ -32,7 +37,7 @@ export function renderApp(context = {}) {
     overview: renderOverview,
     incomes: renderIncomes,
     assets: renderAssets,
-    loans: renderLoans,
+    loans: () => renderLoans(context.simStateMap),
     bills: renderBills,
     settings: () => renderSettings(context)
   };
@@ -117,11 +122,11 @@ function heading(eyebrow, title, intro, action = '') {
   return `<div class="page-heading"><div><p class="eyebrow">${escapeHtml(t(eyebrow))}</p><h1>${escapeHtml(t(title))}</h1><p class="page-intro">${escapeHtml(t(intro))}</p></div>${action}</div>`;
 }
 
-function amountCard(titleKey, value, noteKey = '', extraClass = '') {
-  return `<article class="metric-card ${extraClass}"><span class="metric-label">${escapeHtml(t(titleKey))}</span><strong class="money metric-value">${formatINR(value)}</strong>${noteKey ? `<small class="metric-note">${escapeHtml(t(noteKey))}</small>` : ''}</article>`;
+function amountCard(titleKey, value, noteText = '', extraClass = '') {
+  return `<article class="metric-card ${extraClass}"><span class="metric-label">${escapeHtml(t(titleKey))}</span><strong class="money metric-value">${formatINR(value)}</strong>${noteText ? `<small class="metric-note">${escapeHtml(noteText)}</small>` : ''}</article>`;
 }
 
-function kpiCard({ titleKey, value, noteKey, icon, page = '', tone = '' }) {
+function kpiCard({ titleKey, value, noteText, icon, page = '', tone = '' }) {
   const tag = page ? 'button' : 'article';
   const attrs = page ? `type="button" data-page="${escapeHtml(page)}"` : '';
   const chevron = page ? `<span class="kpi-chevron" aria-hidden="true">${iconSvg('chevronRight')}</span>` : '';
@@ -134,7 +139,7 @@ function kpiCard({ titleKey, value, noteKey, icon, page = '', tone = '' }) {
       <span class="kpi-icon-badge" aria-hidden="true">${iconSvg(icon)}</span>
     </div>
     <div class="kpi-bottom">
-      <small class="kpi-note">${escapeHtml(t(noteKey))}</small>
+      <small class="kpi-note">${escapeHtml(noteText)}</small>
       ${chevron}
     </div>
   </${tag}>`;
@@ -149,6 +154,14 @@ function moneyStepper({ collection, id, field, label, value, step = 100, hint = 
     <input class="input money-input" ${readonly} inputmode="numeric" type="number" min="0" step="1" value="${safeValue}" data-action="edit-value" data-collection="${escapeHtml(collection)}" data-id="${escapeHtml(id)}" data-field="${escapeHtml(field)}" aria-label="${escapeHtml(t(label))}" />
     <button class="step-button" type="button" ${disabled} data-action="step-value" data-collection="${escapeHtml(collection)}" data-id="${escapeHtml(id)}" data-field="${escapeHtml(field)}" data-step="${step}" aria-label="${escapeHtml(t('increase'))} ${escapeHtml(t(label))}">+</button>
   </div></label>`;
+}
+
+function itemActionButtons(collection, id, editAction) {
+  if (state.viewerRole !== 'self') return '';
+  return `<div class="card-icon-actions">
+    <button class="icon-button" type="button" data-action="${escapeHtml(editAction)}" data-id="${escapeHtml(id)}" aria-label="${escapeHtml(t('edit'))}" title="${escapeHtml(t('edit'))}">${iconSvg('edit')}</button>
+    <button class="icon-button icon-button-danger" type="button" data-action="delete-item" data-collection="${escapeHtml(collection)}" data-id="${escapeHtml(id)}" aria-label="${escapeHtml(t('delete'))}" title="${escapeHtml(t('delete'))}">${iconSvg('trash')}</button>
+  </div>`;
 }
 
 function accessFooter(collection, item) {
@@ -174,32 +187,55 @@ function renderOverview() {
   const usagePercent = Math.min(100, Math.round((totalOutflow / maxFlow) * 100));
   const netSavedPrefix = totals.netSaved > 0 ? '+' : '';
 
+  const foir = totals.foir;
+  const foirDisplay = !foir.valid ? t('foirNoIncome') : `${foir.percent.toFixed(1)}%`;
+  const foirStatusText = foir.status === 'healthy' ? t('foirHealthy') : foir.status === 'moderate' ? t('foirModerate') : t('foirHigh');
+  const foirProgress = Math.min(100, Math.round(foir.percent));
+
   return `
     <section class="home-summary-card" aria-label="${escapeHtml(t('monthlySummary'))}">
       <p class="eyebrow">${escapeHtml(t('overviewEyebrow'))}</p>
       <div class="summary-primary">
         <span class="summary-label">${escapeHtml(t('netWorth'))}</span>
-        <strong class="money summary-figure">${formatINR(totals.combinedAssets)}</strong>
-        <small class="summary-sub">${escapeHtml(t('netWorthSub'))}</small>
+        <strong class="money summary-figure ${totals.netWorth < 0 ? 'is-negative' : ''}">${formatINR(totals.netWorth)}</strong>
+        <small class="summary-sub">${escapeHtml(t('netWorthSub', { assets: formatINR(totals.combinedAssets), debt: formatINR(totals.totalDebt) }))}</small>
       </div>
+
       <div class="summary-divider" role="presentation"></div>
-      <div class="summary-secondary">
-        <div class="summary-cashflow-head">
-          <div>
-            <span class="summary-label">${escapeHtml(t('monthlyCashflow'))}</span>
-            <small class="summary-sub">${escapeHtml(t('monthlyCashflowSub'))}</small>
+
+      <div class="summary-ratios">
+        <div class="summary-ratio-block">
+          <div class="ratio-head">
+            <div>
+              <span class="summary-label">${escapeHtml(t('foirLabel'))}</span>
+              <small class="summary-sub">${escapeHtml(t('foirSub'))}</small>
+            </div>
+            <div class="ratio-value-group">
+              <strong class="money ratio-figure foir-text-${foir.status}">${escapeHtml(foirDisplay)}</strong>
+              <span class="foir-pill foir-${foir.status}">${escapeHtml(foirStatusText)}</span>
+            </div>
           </div>
-          <strong class="money summary-cashflow-figure ${totals.netSaved < 0 ? 'is-negative' : 'is-positive'}">${netSavedPrefix}${formatINR(totals.netSaved)}</strong>
+          <progress class="progress-track foir-progress foir-bar-${foir.status}" value="${foirProgress}" max="100" aria-label="${escapeHtml(t('foirLabel'))}"></progress>
         </div>
-        <progress class="progress-track summary-progress" value="${usagePercent}" max="100" aria-label="${escapeHtml(t('cashflowUsageLabel'))}"></progress>
+
+        <div class="summary-secondary">
+          <div class="summary-cashflow-head">
+            <div>
+              <span class="summary-label">${escapeHtml(t('monthlyCashflow'))}</span>
+              <small class="summary-sub">${escapeHtml(t('monthlyCashflowSub'))}</small>
+            </div>
+            <strong class="money summary-cashflow-figure ${totals.netSaved < 0 ? 'is-negative' : 'is-positive'}">${netSavedPrefix}${formatINR(totals.netSaved)}</strong>
+          </div>
+          <progress class="progress-track summary-progress" value="${usagePercent}" max="100" aria-label="${escapeHtml(t('cashflowUsageLabel'))}"></progress>
+        </div>
       </div>
     </section>
 
     <section class="home-kpi-grid" aria-label="${escapeHtml(t('monthlySummary'))}">
-      ${kpiCard({ titleKey: 'monthlyInflow', value: totals.monthlyInflow, noteKey: 'interestRentWork', icon: 'income', page: 'incomes', tone: 'kpi-positive' })}
-      ${kpiCard({ titleKey: 'monthlyEmi', value: totals.monthlyEmi, noteKey: 'housePersonalGadgets', icon: 'loans', page: 'loans' })}
-      ${kpiCard({ titleKey: 'homeBills', value: totals.householdBills, noteKey: 'lightsGroceriesExtras', icon: 'bills', page: 'bills' })}
-      ${kpiCard({ titleKey: 'netBalance', value: totals.netSaved, noteKey: 'afterEmisBills', icon: 'wallet', page: 'bills', tone: totals.netSaved < 0 ? 'kpi-negative' : 'kpi-positive' })}
+      ${kpiCard({ titleKey: 'monthlyInflow', value: totals.monthlyInflow, noteText: t('interestRentWork'), icon: 'income', page: 'incomes', tone: 'kpi-positive' })}
+      ${kpiCard({ titleKey: 'monthlyEmi', value: totals.monthlyEmi, noteText: t('housePersonalGadgets', { debt: formatINR(totals.totalDebt) }), icon: 'loans', page: 'loans' })}
+      ${kpiCard({ titleKey: 'homeBills', value: totals.householdBills, noteText: t('lightsGroceriesExtras'), icon: 'bills', page: 'bills' })}
+      ${kpiCard({ titleKey: 'netBalance', value: totals.netSaved, noteText: t('afterEmisBills'), icon: 'wallet', page: 'bills', tone: totals.netSaved < 0 ? 'kpi-negative' : 'kpi-positive' })}
     </section>
 
     <section class="split-section home-glance-grid">
@@ -235,16 +271,20 @@ function renderOverview() {
         </div>
         <div class="preview-list">
           ${loans.length ? loans.map(loan => {
-            const left = loanRemaining(loan);
-            const percent = loan.totalNeeded > 0 ? Math.min(100, Math.round(loan.amountPaid / loan.totalNeeded * 100)) : 0;
+            const norm = normalizeLoan(loan);
+            const sim = simulateAmortization(norm);
+            const payoffLabel = sim.neverPaysOff ? t('emiTooLow') : `${sim.months > 0 ? formatPayoffDate(sim.months, state.language || 'en') : t('loanComplete')}`;
             return `
               <div class="preview-row">
-                <span class="loan-icon" aria-hidden="true">${iconSvg(loan.icon)}</span>
+                <span class="loan-icon" aria-hidden="true">${iconSvg(norm.icon)}</span>
                 <div class="preview-copy">
-                  <strong>${escapeHtml(itemDisplayName(loan))}</strong>
-                  <small>${escapeHtml(t('loanSummary'))}: ${formatINR(loan.monthlyEmi)} · ${percent}% ${escapeHtml(t('paidOff'))}</small>
+                  <strong>${escapeHtml(itemDisplayName(norm))}</strong>
+                  <small>${norm.annualRate.toFixed(2)}% p.a. · ${escapeHtml(loanTypeLabel(norm.loanType))}</small>
                 </div>
-                <b class="preview-amount preview-status">${escapeHtml(loanTimeLeft(left, loan.monthlyEmi, t))}</b>
+                <div class="preview-right">
+                  <b class="money preview-amount">${formatINR(norm.monthlyEmi)}</b>
+                  <small class="preview-status">${escapeHtml(payoffLabel)}</small>
+                </div>
               </div>
             `;
           }).join('') : emptyState()}
@@ -262,7 +302,14 @@ function renderIncomes() {
       const total = monthlyIncome(income);
       const rate = income.type === 'lending' && income.principal > 0 ? (total / income.principal * 100).toFixed(2) : '';
       return `<article class="card income-card">
-        <div class="card-top"><div><span class="type-badge">${escapeHtml(incomeBadge(income.type))}</span><h2>${escapeHtml(itemDisplayName(income))}</h2></div><button class="icon-button" type="button" data-action="delete-item" data-collection="incomes" data-id="${escapeHtml(income.id)}" aria-label="${escapeHtml(t('delete'))}">×</button></div>
+        <div class="card-top">
+          <div>
+            <span class="type-badge">${escapeHtml(incomeBadge(income.type))}</span>
+            <h2>${escapeHtml(itemDisplayName(income))}</h2>
+            ${income.notes ? `<p class="card-subtitle">${escapeHtml(income.notes)}</p>` : ''}
+          </div>
+          ${itemActionButtons('incomes', income.id, 'edit-income')}
+        </div>
         <div class="collection-total"><span>${escapeHtml(t('totalCollection'))}</span><strong class="money">+${formatINR(total)}<small>${escapeHtml(t('perMonth'))}</small></strong>${rate ? `<small class="rate-note">${escapeHtml(t('interestNote', { rate }))}</small>` : ''}</div>
         <div class="field-grid">
           ${income.type === 'lending' ? `${moneyStepper({ collection: 'incomes', id: income.id, field: 'principal', label: 'principalGiven', value: income.principal, step: 10000 })}${moneyStepper({ collection: 'incomes', id: income.id, field: 'monthlyAmount', label: 'monthlyReceived', value: income.monthlyAmount, step: 500 })}` : ''}
@@ -280,30 +327,227 @@ function renderAssets() {
   const lent = totals.incomes.filter(income => income.type === 'lending');
   const add = `<button class="button button-primary" type="button" data-action="add-property">＋ ${escapeHtml(t('addProperty'))}</button>`;
   return `${heading('navAssets', 'assetTitle', 'assetIntro', add)}
-    <section class="asset-summary">${amountCard('propertyTotal', totals.propertyValue)}${amountCard('principalLent', totals.principalLent)}${amountCard('combinedAssets', totals.combinedAssets, '', 'metric-green')}</section>
-    <section class="card-grid asset-grid">${properties.map(property => `<article class="card asset-card"><div class="card-top"><div class="asset-title"><span class="asset-icon">${iconSvg(property.icon)}</span><div><h2>${escapeHtml(itemDisplayName(property))}</h2><p>${escapeHtml(property.noteKey ? t(property.noteKey) : property.note || '')}</p></div></div><button class="icon-button" type="button" data-action="delete-item" data-collection="properties" data-id="${escapeHtml(property.id)}" aria-label="${escapeHtml(t('delete'))}">×</button></div>
-      ${moneyStepper({ collection: 'properties', id: property.id, field: 'value', label: 'propertyValue', value: property.value, step: 10000 })}${accessFooter('properties', property)}</article>`).join('')}
+    <section class="bill-summary">
+      ${amountCard('propertyTotal', totals.combinedAssets, `${t('principalLent')}: ${formatINR(totals.principalLent)}`)}
+      ${amountCard('totalDebt', totals.totalDebt, '', totals.totalDebt > 0 ? 'metric-negative' : '')}
+      ${amountCard('netWorth', totals.netWorth, t('netWorthSub', { assets: formatINR(totals.combinedAssets), debt: formatINR(totals.totalDebt) }), totals.netWorth < 0 ? 'metric-negative' : 'metric-green')}
+    </section>
+    <section class="card-grid asset-grid">
+      ${properties.map(property => `<article class="card asset-card">
+        <div class="card-top">
+          <div class="asset-title">
+            <span class="asset-icon">${iconSvg(property.icon)}</span>
+            <div>
+              <span class="type-badge asset-type-badge">${escapeHtml(assetTypeLabel(property.assetType))}</span>
+              <h2>${escapeHtml(itemDisplayName(property))}</h2>
+              <p>${escapeHtml(property.noteKey ? t(property.noteKey) : property.note || '')}</p>
+            </div>
+          </div>
+          ${itemActionButtons('properties', property.id, 'edit-property')}
+        </div>
+        ${moneyStepper({ collection: 'properties', id: property.id, field: 'value', label: 'propertyValue', value: property.value, step: 10000 })}
+        ${accessFooter('properties', property)}
+      </article>`).join('')}
       ${lent.map(income => `<article class="card lent-card"><div class="card-top"><div><span class="type-badge">${escapeHtml(t('lentAsset'))}</span><h2>${escapeHtml(itemDisplayName(income))}</h2></div><button class="text-button" type="button" data-page="incomes">${escapeHtml(t('navIncome'))} →</button></div><div class="lent-stats"><div><span>${escapeHtml(t('principalGiven'))}</span><strong class="money">${formatINR(income.principal)}</strong></div><div><span>${escapeHtml(t('monthlyReturn'))}</span><strong class="money">+${formatINR(monthlyIncome(income))}</strong></div></div>${accessFooter('incomes', income)}</article>`).join('')}
-      ${properties.length || lent.length ? '' : emptyState()}</section>`;
+      ${properties.length || lent.length ? '' : emptyState()}
+    </section>`;
 }
 
-function renderLoans() {
-  const loans = getTotals().loans;
+export function renderScheduleRowsHtml(schedule = []) {
+  if (!schedule.length) {
+    return `<tr><td colspan="4" class="schedule-empty">${escapeHtml(t('loanComplete'))}</td></tr>`;
+  }
+  return schedule.map(row => `
+    <tr>
+      <td>${row.year}</td>
+      <td class="money">${formatINR(row.principalPaid)}</td>
+      <td class="money">${formatINR(row.interestPaid)}</td>
+      <td class="money">${formatINR(row.closingBalance)}</td>
+    </tr>
+  `).join('');
+}
+
+export function renderSimulatorResultsHtml(simResult, loan) {
+  const isRecast = simResult.mode === 'reduce_emi' && loan.loanType === 'reducing';
+  const locale = state.language || 'en';
+  const payoffDate = simResult.simulated.neverPaysOff
+    ? t('emiTooLow')
+    : formatPayoffDate(simResult.simulated.months, locale);
+  const timeSavedText = simResult.monthsSaved > 0 ? formatDurationMonths(simResult.monthsSaved, t) : '—';
+
+  if (isRecast) {
+    return `
+      <div class="sim-metric">
+        <span>${escapeHtml(t('prepayNewEmi'))}</span>
+        <strong class="money is-positive">${formatINR(simResult.newMonthlyEmi)}</strong>
+        <small>${escapeHtml(simResult.emiReduction > 0 ? t('prepayEmiDrop', { amount: formatINR(simResult.emiReduction) }) : '—')}</small>
+      </div>
+      <div class="sim-metric">
+        <span>${escapeHtml(t('prepayNewPayoff'))}</span>
+        <strong>${escapeHtml(payoffDate)}</strong>
+        <small>${escapeHtml(formatDurationMonths(simResult.simulated.months, t))}</small>
+      </div>
+      <div class="sim-metric sim-metric-accent">
+        <span>${escapeHtml(t('prepayInterestSaved'))}</span>
+        <strong class="money is-positive">${formatINR(simResult.interestSaved)}</strong>
+        <small>${escapeHtml(t('futureInterestLabel'))}: ${formatINR(simResult.simulated.totalInterest)}</small>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="sim-metric">
+      <span>${escapeHtml(t('prepayMonthsSaved'))}</span>
+      <strong class="is-positive">${escapeHtml(timeSavedText)}</strong>
+      <small>${escapeHtml(formatDurationMonths(simResult.simulated.months, t))}</small>
+    </div>
+    <div class="sim-metric">
+      <span>${escapeHtml(t('prepayNewPayoff'))}</span>
+      <strong>${escapeHtml(payoffDate)}</strong>
+      <small>${escapeHtml(t('payoffShort'))}</small>
+    </div>
+    <div class="sim-metric sim-metric-accent">
+      <span>${escapeHtml(t('prepayInterestSaved'))}</span>
+      <strong class="money is-positive">${formatINR(simResult.interestSaved)}</strong>
+      <small>${escapeHtml(t('futureInterestLabel'))}: ${formatINR(simResult.simulated.totalInterest)}</small>
+    </div>
+  `;
+}
+
+function renderLoans(simStateMap) {
+  const totals = getTotals();
+  const loans = totals.loans;
   const timelineItems = state.shortLoans.filter(canViewerSee).slice().sort((a, b) => {
     const settledOrder = Number(Boolean(a.settledAt)) - Number(Boolean(b.settledAt));
     return settledOrder || String(a.dueDate || '').localeCompare(String(b.dueDate || ''));
   });
-  const add = `<button class="button button-primary" type="button" data-action="add-loan">＋ ${escapeHtml(t('add'))}</button>`;
-  const loanCards = loans.length ? loans.map(loan => {
-    const remaining = loanRemaining(loan);
-    const percent = loan.totalNeeded > 0 ? Math.min(100, Math.round(loan.amountPaid / loan.totalNeeded * 100)) : 0;
-    return `<article class="card loan-card"><div class="loan-head"><span class="loan-sticker">${iconSvg(loan.icon)}</span><div class="loan-heading"><h2>${escapeHtml(itemDisplayName(loan))}</h2><p>${escapeHtml(t('loanSummary'))}: <strong class="money">${formatINR(loan.monthlyEmi)}</strong> · ${percent}% ${escapeHtml(t('paidOff'))}</p></div><span class="loan-time">${escapeHtml(loanTimeLeft(remaining, loan.monthlyEmi, t))}</span></div>
+  const add = `<button class="button button-primary" type="button" data-action="add-loan">＋ ${escapeHtml(t('addLoan'))}</button>`;
+
+  const loanCards = loans.length ? loans.map(rawLoan => {
+    const loan = normalizeLoan(rawLoan);
+    const simState = simStateMap?.get(String(loan.id)) || { extraMonthly: 0, mode: 'tenure' };
+    const effectiveMode = loan.loanType === 'reducing' ? simState.mode : 'tenure';
+    const simResult = simulatePrepayment(loan, { extraMonthly: simState.extraMonthly, mode: effectiveMode });
+    const baseSim = simResult.baseline;
+    const paidOffAmount = Math.max(0, loan.originalPrincipal - loan.outstandingBalance);
+    const percent = loan.originalPrincipal > 0 ? Math.min(100, Math.round((paidOffAmount / loan.originalPrincipal) * 100)) : 0;
+    const maxSlider = Math.max(50000, Math.ceil((loan.monthlyEmi * 2 || 20000) / 5000) * 5000);
+    const remainingText = baseSim.neverPaysOff
+      ? t('emiTooLow')
+      : baseSim.months <= 0
+        ? t('loanComplete')
+        : `${formatDurationMonths(baseSim.months, t)} · ${t('payoffShort')}: ${formatPayoffDate(baseSim.months, state.language || 'en')}`;
+
+    const simNote = loan.loanType === 'interest_only'
+      ? t('prepayBulletNote')
+      : loan.loanType === 'flat'
+        ? t('prepayFlatNote')
+        : effectiveMode === 'reduce_emi' && simState.extraMonthly > 0
+          ? t('prepayRecastBasis', { lump: formatINR(simResult.lumpSumEquivalent) })
+          : '';
+
+    return `<article class="card loan-card" data-loan-card="${escapeHtml(loan.id)}">
+      <div class="loan-head">
+        <span class="loan-sticker">${iconSvg(loan.icon)}</span>
+        <div class="loan-heading">
+          <div class="loan-badges">
+            <span class="type-badge">${escapeHtml(loanTypeLabel(loan.loanType))}</span>
+            ${loan.lender ? `<span class="lender-chip">${escapeHtml(loan.lender)}</span>` : ''}
+          </div>
+          <h2>${escapeHtml(itemDisplayName(loan))}</h2>
+        </div>
+        ${itemActionButtons('loans', loan.id, 'edit-loan')}
+      </div>
+
+      <div class="loan-stats-grid">
+        <div class="loan-stat">
+          <span>${escapeHtml(t('remainingBalance'))}</span>
+          <strong class="money">${formatINR(loan.outstandingBalance)}</strong>
+          <small>${escapeHtml(t('originalPrincipal'))}: ${formatINR(loan.originalPrincipal)}</small>
+        </div>
+        <div class="loan-stat">
+          <span>${escapeHtml(t('loanSummary'))}</span>
+          <strong class="money">${formatINR(loan.monthlyEmi)}</strong>
+          <small>${escapeHtml(compoundingLabel(loan.compounding))}</small>
+        </div>
+        <div class="loan-stat">
+          <span>${escapeHtml(t('interestRateLabel'))}</span>
+          <strong class="money">${loan.annualRate.toFixed(2)}% p.a.</strong>
+          ${loan.loanType === 'flat' ? `<small class="apr-note">${escapeHtml(t('effectiveAprNote', { rate: baseSim.effectiveApr.toFixed(1) }))}</small>` : `<small>${percent}% ${escapeHtml(t('paidOff'))}</small>`}
+        </div>
+        <div class="loan-stat">
+          <span>${escapeHtml(t('futureInterestLabel'))}</span>
+          <strong class="money ${baseSim.totalInterest > 0 ? 'is-negative' : ''}">${formatINR(baseSim.totalInterest)}</strong>
+          <small>${escapeHtml(remainingText)}</small>
+        </div>
+      </div>
+
       <progress class="progress-track" value="${percent}" max="100" aria-label="${escapeHtml(t('percentPaid', { percent }))}"></progress>
-      <div class="loan-actions"><button class="button button-quiet" type="button" data-action="toggle-loan" data-id="${escapeHtml(loan.id)}">${escapeHtml(t(loan.open ? 'hideLoanDetails' : 'showLoanDetails'))} ${loan.open ? '⌃' : '⌄'}</button>${accessFooter('loans', loan)}</div>
-      ${loan.open ? `<div class="loan-details"><div class="field-grid">${moneyStepper({ collection: 'loans', id: loan.id, field: 'totalNeeded', label: 'totalNeeded', value: loan.totalNeeded, step: 10000 })}${moneyStepper({ collection: 'loans', id: loan.id, field: 'amountPaid', label: 'amountPaid', value: loan.amountPaid, step: 1000 })}${moneyStepper({ collection: 'loans', id: loan.id, field: 'monthlyEmi', label: 'monthlyEmi', value: loan.monthlyEmi, step: 500 })}</div>
-        <div class="remaining-box"><div><span>${escapeHtml(t('remainingBalance'))}</span><strong class="money">${formatINR(remaining)}</strong></div><button class="button button-primary" type="button" data-action="emi-paid" data-id="${escapeHtml(loan.id)}">${escapeHtml(t('addEmiPaid'))} (+${formatINR(loan.monthlyEmi)})</button></div>
-        <button class="text-button danger-text" type="button" data-action="delete-item" data-collection="loans" data-id="${escapeHtml(loan.id)}">${escapeHtml(t('delete'))}</button></div>` : ''}</article>`;
+
+      <div class="loan-actions">
+        <button class="button button-quiet" type="button" data-action="toggle-loan" data-id="${escapeHtml(loan.id)}">
+          ${iconSvg('sliders')} ${escapeHtml(t(loan.open ? 'hideLoanDetails' : 'showLoanDetails'))} ${loan.open ? '⌃' : '⌄'}
+        </button>
+        ${accessFooter('loans', loan)}
+      </div>
+
+      ${loan.open ? `
+        <div class="loan-details">
+          ${loan.notes ? `<p class="loan-notes">${escapeHtml(loan.notes)}</p>` : ''}
+
+          <div class="loan-drawer-actions">
+            ${state.viewerRole === 'self' ? `
+              <button class="button button-primary compact-action" type="button" data-action="emi-paid" data-id="${escapeHtml(loan.id)}">${escapeHtml(t('addEmiPaid'))} (${formatINR(loan.monthlyEmi)})</button>
+              <button class="button button-quiet compact-action" type="button" data-action="part-payment" data-id="${escapeHtml(loan.id)}">${escapeHtml(t('partPaymentBtn'))}</button>
+              <button class="button button-quiet compact-action" type="button" data-action="edit-loan" data-id="${escapeHtml(loan.id)}">${iconSvg('edit')} ${escapeHtml(t('editLoan'))}</button>
+            ` : ''}
+          </div>
+
+          <section class="sim-panel" aria-label="${escapeHtml(t('prepayTitle'))}">
+            <div class="sim-head">
+              <div>
+                <p class="eyebrow">${escapeHtml(t('prepayTitle'))}</p>
+                <h3>${escapeHtml(t('prepaySliderLabel'))}: <span class="money is-positive" data-sim-readout="${escapeHtml(loan.id)}">+${formatINR(simState.extraMonthly)}/mo</span></h3>
+              </div>
+              ${loan.loanType === 'reducing' ? `
+                <div class="segmented" role="group" aria-label="${escapeHtml(t('prepayTitle'))}">
+                  <button class="segment ${effectiveMode === 'tenure' ? 'is-selected' : ''}" type="button" data-action="sim-mode" data-id="${escapeHtml(loan.id)}" data-mode="tenure">${escapeHtml(t('prepayModeTenure'))}</button>
+                  <button class="segment ${effectiveMode === 'reduce_emi' ? 'is-selected' : ''}" type="button" data-action="sim-mode" data-id="${escapeHtml(loan.id)}" data-mode="reduce_emi">${escapeHtml(t('prepayModeEmi'))}</button>
+                </div>
+              ` : ''}
+            </div>
+
+            <input class="sim-range" type="range" min="0" max="${maxSlider}" step="500" value="${Math.min(simState.extraMonthly, maxSlider)}" data-sim-slider="${escapeHtml(loan.id)}" aria-label="${escapeHtml(t('prepaySliderLabel'))}" />
+
+            <div class="sim-results-grid" data-sim-results="${escapeHtml(loan.id)}">
+              ${renderSimulatorResultsHtml(simResult, loan)}
+            </div>
+            <p class="muted sim-note" data-sim-note="${escapeHtml(loan.id)}" ${simNote ? '' : 'hidden'}>${escapeHtml(simNote)}</p>
+          </section>
+
+          <details class="other-bills schedule-accordion">
+            <summary>${escapeHtml(t('scheduleToggle'))}</summary>
+            <div class="schedule-scroll">
+              <table class="schedule-table">
+                <thead>
+                  <tr>
+                    <th>${escapeHtml(t('scheduleYear'))}</th>
+                    <th>${escapeHtml(t('schedulePrincipal'))}</th>
+                    <th>${escapeHtml(t('scheduleInterest'))}</th>
+                    <th>${escapeHtml(t('scheduleClosing'))}</th>
+                  </tr>
+                </thead>
+                <tbody data-sim-schedule="${escapeHtml(loan.id)}">
+                  ${renderScheduleRowsHtml(simResult.simulated.schedule)}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      ` : ''}
+    </article>`;
   }).join('') : emptyState();
+
   const shortLoanCards = timelineItems.length ? timelineItems.map(item => {
     const due = new Date(`${item.dueDate}T00:00:00`);
     const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -315,34 +559,98 @@ function renderLoans() {
     const notes = item.notes ? `<p>${escapeHtml(item.notes)}</p>` : '';
     const settleButton = item.settledAt ? '' : `<button class="button button-primary compact-action" type="button" data-action="settle-short-loan" data-id="${escapeHtml(item.id)}">${escapeHtml(t('timelineMarkSettled'))}</button>`;
     return `<article class="timeline-item ${item.settledAt ? 'is-settled' : ''}">
-      <span class="timeline-dot" aria-hidden="true"></span><div class="timeline-copy"><div class="timeline-meta"><span class="timeline-kind ${isGiven ? 'kind-given' : 'kind-borrowed'}">${escapeHtml(t(isGiven ? 'timelineGiven' : 'timelineBorrowed'))}</span>${statusBadge}</div><h3>${escapeHtml(item.personName)}</h3>${notes}<small class="timeline-date">${escapeHtml(t('timelineDueDate'))}: ${escapeHtml(dateLabel)}</small></div>
-      <strong class="timeline-amount money ${isGiven ? 'amount-given' : 'amount-borrowed'}">${isGiven ? '+' : '−'}${formatINR(item.amount)}</strong><div class="timeline-actions">${settleButton}<button class="icon-button" type="button" data-action="delete-item" data-collection="shortLoans" data-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(t('delete'))}">×</button></div>
+      <span class="timeline-dot" aria-hidden="true"></span>
+      <div class="timeline-copy">
+        <div class="timeline-meta"><span class="timeline-kind ${isGiven ? 'kind-given' : 'kind-borrowed'}">${escapeHtml(t(isGiven ? 'timelineGiven' : 'timelineBorrowed'))}</span>${statusBadge}</div>
+        <h3>${escapeHtml(item.personName)}</h3>${notes}<small class="timeline-date">${escapeHtml(t('timelineDueDate'))}: ${escapeHtml(dateLabel)}</small>
+      </div>
+      <strong class="timeline-amount money ${isGiven ? 'amount-given' : 'amount-borrowed'}">${isGiven ? '+' : '−'}${formatINR(item.amount)}</strong>
+      <div class="timeline-actions">${settleButton}<button class="icon-button icon-button-danger" type="button" data-action="delete-item" data-collection="shortLoans" data-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(t('delete'))}">${iconSvg('trash')}</button></div>
     </article>`;
   }).join('') : `<p class="muted timeline-empty">${escapeHtml(t('timelineEmpty'))}</p>`;
-  return `${heading('navLoans', 'loanTitle', 'loanIntro', add)}<section class="loan-list">${loanCards}</section>
-    <section class="section-block section-card timeline-section"><div class="section-title-row"><div><p class="eyebrow">${escapeHtml(t('navLoans'))}</p><h2>${escapeHtml(t('timelineTitle'))}</h2><p class="muted">${escapeHtml(t('timelineIntro'))}</p></div></div>
-      <form class="timeline-form" data-form="short-loan"><label class="field-group"><span>${escapeHtml(t('timelinePerson'))}</span><input class="input" name="personName" required autocomplete="off" /></label><label class="field-group"><span>${escapeHtml(t('timelineAmount'))}</span><input class="input" name="amount" type="number" min="1" step="1" inputmode="numeric" required placeholder="0" /></label><label class="field-group"><span>${escapeHtml(t('timelineDirection'))}</span><select class="input" name="direction"><option value="given">${escapeHtml(t('timelineGiven'))}</option><option value="borrowed">${escapeHtml(t('timelineBorrowed'))}</option></select></label><label class="field-group"><span>${escapeHtml(t('timelineDueDate'))}</span><input class="input" name="dueDate" type="date" required /></label><label class="field-group timeline-notes"><span>${escapeHtml(t('timelineNotes'))}</span><input class="input" name="notes" maxlength="240" /></label><button class="button button-primary timeline-add" type="submit">＋ ${escapeHtml(t('timelineAdd'))}</button></form>
+
+  return `${heading('navLoans', 'loanTitle', 'loanIntro', add)}
+    <section class="bill-summary">
+      ${amountCard('totalDebt', totals.totalDebt, '', totals.totalDebt > 0 ? 'metric-negative' : '')}
+      ${amountCard('monthlyEmi', totals.monthlyEmi, `${t('foirLabel')}: ${totals.foir.valid ? `${totals.foir.percent.toFixed(1)}%` : t('foirNoIncome')}`)}
+      ${amountCard('futureInterestLabel', totals.totalFutureInterest, '')}
+    </section>
+    <section class="loan-list">${loanCards}</section>
+    <section class="section-block section-card timeline-section">
+      <div class="section-title-row"><div><p class="eyebrow">${escapeHtml(t('navLoans'))}</p><h2>${escapeHtml(t('timelineTitle'))}</h2><p class="muted">${escapeHtml(t('timelineIntro'))}</p></div></div>
+      <form class="timeline-form" data-form="short-loan">
+        <label class="field-group"><span>${escapeHtml(t('timelinePerson'))}</span><input class="input" name="personName" required autocomplete="off" /></label>
+        <label class="field-group"><span>${escapeHtml(t('timelineAmount'))}</span><input class="input" name="amount" type="number" min="1" step="1" inputmode="numeric" required placeholder="0" /></label>
+        <label class="field-group"><span>${escapeHtml(t('timelineDirection'))}</span><select class="input" name="direction"><option value="given">${escapeHtml(t('timelineGiven'))}</option><option value="borrowed">${escapeHtml(t('timelineBorrowed'))}</option></select></label>
+        <label class="field-group"><span>${escapeHtml(t('timelineDueDate'))}</span><input class="input" name="dueDate" type="date" required /></label>
+        <label class="field-group timeline-notes"><span>${escapeHtml(t('timelineNotes'))}</span><input class="input" name="notes" maxlength="240" /></label>
+        <button class="button button-primary timeline-add" type="submit">＋ ${escapeHtml(t('timelineAdd'))}</button>
+      </form>
       <div class="timeline-list">${shortLoanCards}</div>
     </section>`;
 }
 
 function renderBills() {
   const totals = getTotals();
-  const householdBuckets = totals.buckets.filter(bucket => bucket.householdKey);
-  const otherBuckets = totals.buckets.filter(bucket => !bucket.householdKey);
+  const buckets = totals.buckets;
   const monthNow = new Date().toLocaleDateString(`${state.language || 'en'}-IN`, { month: 'long', year: 'numeric' });
-  return `${heading('navBills', 'billsTitle', 'billsIntro', '')}
-    <section class="bill-summary">${amountCard('afterEmis', totals.afterEmis)}${amountCard('fixedBills', totals.fixedBills)}${amountCard('smallExpenses', totals.smallTotal)}${amountCard('netSaved', totals.netSaved, '', totals.netSaved < 0 ? 'metric-negative' : 'metric-green')}</section>
-    <section class="section-block"><div class="section-title-row"><div><p class="eyebrow">${escapeHtml(t('fixedBills'))}</p><h2>${escapeHtml(t('householdExpensesTitle'))}</h2></div></div><div class="card-grid bill-grid household-branches">
-      ${householdBuckets.map(bucket => `<article class="card bill-card"><div class="bill-title"><span class="bill-icon">${iconSvg(bucket.icon)}</span><h3>${escapeHtml(itemDisplayName(bucket))}</h3></div>${moneyStepper({ collection: 'buckets', id: bucket.id, field: 'amount', label: 'amount', value: bucket.amount, step: 200 })}${bucket.householdKey === 'groceries' ? renderGroceryChecklist(bucket) : ''}${accessFooter('buckets', bucket)}</article>`).join('')}
-    </div>${otherBuckets.length ? `<details class="other-bills"><summary>${escapeHtml(t('otherCategories'))} · ${otherBuckets.length}</summary><div class="card-grid bill-grid">${otherBuckets.map(bucket => `<article class="card bill-card"><div class="bill-title"><span class="bill-icon">${iconSvg(bucket.icon)}</span><h3>${escapeHtml(itemDisplayName(bucket))}</h3><button class="icon-button" type="button" data-action="delete-item" data-collection="buckets" data-id="${escapeHtml(bucket.id)}" aria-label="${escapeHtml(t('delete'))}">×</button></div>${moneyStepper({ collection: 'buckets', id: bucket.id, field: 'amount', label: 'amount', value: bucket.amount, step: 200 })}${accessFooter('buckets', bucket)}</article>`).join('')}</div></details>` : ''}</section>
-    <section class="section-block section-card"><div class="section-title-row"><div><p class="eyebrow">${escapeHtml(t('smallExpenses'))}</p><h2>${escapeHtml(t('smallExpenses'))}</h2><p class="muted">${escapeHtml(t('smallExpensesHelp'))}</p></div></div>
-      <form class="quick-add" data-form="small-expense"><label class="field-group"><span>${escapeHtml(t('expenseName'))}</span><input class="input" name="name" required placeholder="${escapeHtml(t('expenseName'))}" /></label><label class="field-group"><span>${escapeHtml(t('expenseAmount'))}</span><input class="input money-input" name="amount" type="number" min="0" step="1" inputmode="numeric" required placeholder="0" /></label><button class="button button-primary" type="submit">＋ ${escapeHtml(t('addExpense'))}</button></form>
-      <div class="expense-list">${totals.smallExpenses.map(expense => `<div class="expense-row"><span class="receipt-icon">${iconSvg('record')}</span><input class="input expense-name" ${state.viewerRole === 'self' ? '' : 'readonly'} value="${escapeHtml(itemDisplayName(expense))}" aria-label="${escapeHtml(t('expenseName'))}" data-action="edit-value" data-collection="smallExpenses" data-id="${escapeHtml(expense.id)}" data-field="name" /><div class="expense-amount">${moneyStepper({ collection: 'smallExpenses', id: expense.id, field: 'amount', label: 'expenseAmount', value: expense.amount, step: 100 })}</div>${state.viewerRole === 'self' ? accessFooter('smallExpenses', expense) + `<button class="icon-button" type="button" data-action="delete-item" data-collection="smallExpenses" data-id="${escapeHtml(expense.id)}" aria-label="${escapeHtml(t('delete'))}">×</button>` : ''}</div>`).join('') || emptyState()}</div>
+  const addBillBtn = `<button class="button button-primary" type="button" data-action="add-bill">＋ ${escapeHtml(t('addBill'))}</button>`;
+  return `${heading('navBills', 'billsTitle', 'billsIntro', addBillBtn)}
+    <section class="bill-summary">
+      ${amountCard('afterEmis', totals.afterEmis)}
+      ${amountCard('fixedBills', totals.fixedBills)}
+      ${amountCard('smallExpenses', totals.smallTotal)}
+      ${amountCard('netSaved', totals.netSaved, '', totals.netSaved < 0 ? 'metric-negative' : 'metric-green')}
     </section>
-    <section class="section-block section-card"><div class="section-title-row"><div><p class="eyebrow">${escapeHtml(t('monthlyHistory'))}</p><h2>${escapeHtml(t('monthlyHistory'))}</h2></div></div>
-      <form class="history-add" data-form="history"><label class="field-group"><span>${escapeHtml(t('historyMonth'))}</span><input class="input" name="month" value="${escapeHtml(monthNow)}" /></label><button class="button button-primary" type="submit">${escapeHtml(t('saveSnapshot'))}</button></form>
-      <div class="history-grid">${state.monthlyHistory.filter(canViewerSee).map(item => `<article class="history-card"><div class="history-heading"><h3>${escapeHtml(item.month)}</h3><button class="icon-button" type="button" data-action="delete-item" data-collection="monthlyHistory" data-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(t('delete'))}">×</button></div><div class="history-values"><span>${escapeHtml(t('tenantRentLight'))}<b class="money">${formatINR(item.tenantRentPlusLight)}</b></span><span>${escapeHtml(t('homeLightBill'))}<b class="money">${formatINR(item.homeLightBill)}</b></span><span>${escapeHtml(t('homeGasBill'))}<b class="money">${formatINR(item.homeGasBill)}</b></span><span>${escapeHtml(t('netSaved'))}<b class="money">${formatINR(item.netSaved)}</b></span></div></article>`).join('') || `<p class="muted">${escapeHtml(t('noHistory'))}</p>`}</div>
+    <section class="section-block">
+      <div class="section-title-row"><div><p class="eyebrow">${escapeHtml(t('fixedBills'))}</p><h2>${escapeHtml(t('householdExpensesTitle'))}</h2></div></div>
+      <div class="card-grid bill-grid household-branches">
+        ${buckets.length ? buckets.map(bucket => `<article class="card bill-card">
+          <div class="bill-title">
+            <span class="bill-icon">${iconSvg(bucket.icon)}</span>
+            <h3>${escapeHtml(itemDisplayName(bucket))}</h3>
+            ${itemActionButtons('buckets', bucket.id, 'edit-bill')}
+          </div>
+          ${bucket.notes ? `<p class="card-subtitle bill-note">${escapeHtml(bucket.notes)}</p>` : ''}
+          ${moneyStepper({ collection: 'buckets', id: bucket.id, field: 'amount', label: 'amount', value: bucket.amount, step: 200 })}
+          ${bucket.householdKey === 'groceries' ? renderGroceryChecklist(bucket) : ''}
+          ${accessFooter('buckets', bucket)}
+        </article>`).join('') : emptyState()}
+      </div>
+    </section>
+    <section class="section-block section-card">
+      <div class="section-title-row"><div><p class="eyebrow">${escapeHtml(t('smallExpenses'))}</p><h2>${escapeHtml(t('smallExpenses'))}</h2><p class="muted">${escapeHtml(t('smallExpensesHelp'))}</p></div></div>
+      <form class="quick-add" data-form="small-expense">
+        <label class="field-group"><span>${escapeHtml(t('expenseName'))}</span><input class="input" name="name" required placeholder="${escapeHtml(t('expenseName'))}" /></label>
+        <label class="field-group"><span>${escapeHtml(t('expenseAmount'))}</span><input class="input money-input" name="amount" type="number" min="0" step="1" inputmode="numeric" required placeholder="0" /></label>
+        <button class="button button-primary" type="submit">＋ ${escapeHtml(t('addExpense'))}</button>
+      </form>
+      <div class="expense-list">
+        ${totals.smallExpenses.map(expense => `<div class="expense-row">
+          <span class="receipt-icon">${iconSvg('record')}</span>
+          <input class="input expense-name" ${state.viewerRole === 'self' ? '' : 'readonly'} value="${escapeHtml(itemDisplayName(expense))}" aria-label="${escapeHtml(t('expenseName'))}" data-action="edit-value" data-collection="smallExpenses" data-id="${escapeHtml(expense.id)}" data-field="name" />
+          <div class="expense-amount">${moneyStepper({ collection: 'smallExpenses', id: expense.id, field: 'amount', label: 'expenseAmount', value: expense.amount, step: 100 })}</div>
+          ${state.viewerRole === 'self' ? `${accessFooter('smallExpenses', expense)}${itemActionButtons('smallExpenses', expense.id, 'edit-expense')}` : ''}
+        </div>`).join('') || emptyState()}
+      </div>
+    </section>
+    <section class="section-block section-card">
+      <div class="section-title-row"><div><p class="eyebrow">${escapeHtml(t('monthlyHistory'))}</p><h2>${escapeHtml(t('monthlyHistory'))}</h2></div></div>
+      <form class="history-add" data-form="history">
+        <label class="field-group"><span>${escapeHtml(t('historyMonth'))}</span><input class="input" name="month" value="${escapeHtml(monthNow)}" /></label>
+        <button class="button button-primary" type="submit">${escapeHtml(t('saveSnapshot'))}</button>
+      </form>
+      <div class="history-grid">
+        ${state.monthlyHistory.filter(canViewerSee).map(item => `<article class="history-card">
+          <div class="history-heading"><h3>${escapeHtml(item.month)}</h3><button class="icon-button icon-button-danger" type="button" data-action="delete-item" data-collection="monthlyHistory" data-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(t('delete'))}">${iconSvg('trash')}</button></div>
+          <div class="history-values">
+            <span>${escapeHtml(t('tenantRentLight'))}<b class="money">${formatINR(item.tenantRentPlusLight)}</b></span>
+            <span>${escapeHtml(t('homeLightBill'))}<b class="money">${formatINR(item.homeLightBill)}</b></span>
+            <span>${escapeHtml(t('homeGasBill'))}<b class="money">${formatINR(item.homeGasBill)}</b></span>
+            <span>${escapeHtml(t('netSaved'))}<b class="money">${formatINR(item.netSaved)}</b></span>
+          </div>
+        </article>`).join('') || `<p class="muted">${escapeHtml(t('noHistory'))}</p>`}
+      </div>
     </section>`;
 }
 
@@ -393,7 +701,6 @@ function renderSettings(context = {}) {
           <span class="settings-icon" aria-hidden="true">${iconSvg('overview')}</span>
           <div><h2>${escapeHtml(t('settingsAppearance'))}</h2></div>
         </div>
-
         <div class="settings-block">
           <span class="settings-label">${escapeHtml(t('colorThemeGroupLabel'))}</span>
           <div class="theme-card-grid" role="group" aria-label="${escapeHtml(t('colorThemeGroupLabel'))}">
@@ -405,7 +712,6 @@ function renderSettings(context = {}) {
             `).join('')}
           </div>
         </div>
-
         <div class="settings-block">
           <span class="settings-label">${escapeHtml(t('languageGroupLabel'))}</span>
           <div class="lang-card-grid" role="group" aria-label="${escapeHtml(t('languageGroupLabel'))}">
@@ -417,7 +723,6 @@ function renderSettings(context = {}) {
             `).join('')}
           </div>
         </div>
-
         <div class="settings-row">
           <div>
             <strong>${escapeHtml(t('fontSizeLabel'))}</strong>
@@ -432,10 +737,7 @@ function renderSettings(context = {}) {
       <section class="section-card settings-card">
         <div class="settings-card-head">
           <span class="settings-icon" aria-hidden="true">${iconSvg('lock')}</span>
-          <div>
-            <h2>${escapeHtml(t('settingsSecurity'))}</h2>
-            <p class="muted settings-sub">${escapeHtml(t('pinSubtitle'))}</p>
-          </div>
+          <div><h2>${escapeHtml(t('settingsSecurity'))}</h2><p class="muted settings-sub">${escapeHtml(t('pinSubtitle'))}</p></div>
         </div>
         <div class="pin-status-row">
           <span class="pin-status-pill ${pinEnabled ? 'is-enabled' : ''}">${escapeHtml(t(pinEnabled ? 'pinStatusOn' : 'pinStatusOff'))}</span>
@@ -470,10 +772,7 @@ function renderSettings(context = {}) {
       <section class="section-card settings-card">
         <div class="settings-card-head">
           <span class="settings-icon" aria-hidden="true">${iconSvg('groups')}</span>
-          <div>
-            <h2>${escapeHtml(t('settingsGroups'))}</h2>
-            <p class="muted settings-sub">${escapeHtml(t('peopleIntro'))}</p>
-          </div>
+          <div><h2>${escapeHtml(t('settingsGroups'))}</h2><p class="muted settings-sub">${escapeHtml(t('peopleIntro'))}</p></div>
         </div>
         <div class="settings-block">
           <h3>${escapeHtml(t('customGroups'))}</h3>
@@ -485,17 +784,13 @@ function renderSettings(context = {}) {
             ${state.groups.map(group => `
               <div class="person-row">
                 <span class="person-icon">${iconSvg(group.icon)}</span>
-                <div class="person-copy">
-                  <strong>${escapeHtml(itemDisplayName(group))}</strong>
-                  <small>${escapeHtml(t('groupPeopleCount', { count: state.members.filter(person => person.groupIds?.includes(group.id)).length }))}</small>
-                </div>
+                <div class="person-copy"><strong>${escapeHtml(itemDisplayName(group))}</strong><small>${escapeHtml(t('groupPeopleCount', { count: state.members.filter(person => person.groupIds?.includes(group.id)).length }))}</small></div>
                 <button class="button button-quiet compact-action" type="button" data-action="preview-role" data-role="${escapeHtml(group.id)}">${escapeHtml(t('previewView'))}</button>
-                <button class="icon-button" type="button" data-action="delete-item" data-collection="groups" data-id="${escapeHtml(group.id)}" aria-label="${escapeHtml(t('delete'))}">×</button>
+                <button class="icon-button icon-button-danger" type="button" data-action="delete-item" data-collection="groups" data-id="${escapeHtml(group.id)}" aria-label="${escapeHtml(t('delete'))}">${iconSvg('trash')}</button>
               </div>
             `).join('')}
           </div>
         </div>
-
         <div class="settings-block">
           <h3>${escapeHtml(t('people'))}</h3>
           <form class="inline-create" data-form="member">
@@ -507,17 +802,13 @@ function renderSettings(context = {}) {
             ${state.members.length ? state.members.map(person => `
               <div class="person-row">
                 <span class="person-icon">${iconSvg(person.icon)}</span>
-                <div class="person-copy">
-                  <strong>${escapeHtml(itemDisplayName(person))}</strong>
-                  <small>${escapeHtml((person.groupIds || []).map(id => { const group = state.groups.find(item => item.id === id); return group ? itemDisplayName(group) : ''; }).filter(Boolean).join(', ') || t('noGroup'))}</small>
-                </div>
+                <div class="person-copy"><strong>${escapeHtml(itemDisplayName(person))}</strong><small>${escapeHtml((person.groupIds || []).map(id => { const group = state.groups.find(item => item.id === id); return group ? itemDisplayName(group) : ''; }).filter(Boolean).join(', ') || t('noGroup'))}</small></div>
                 <button class="button button-quiet compact-action" type="button" data-action="preview-role" data-role="${escapeHtml(person.id)}">${escapeHtml(t('previewView'))}</button>
-                <button class="icon-button" type="button" data-action="delete-item" data-collection="members" data-id="${escapeHtml(person.id)}" aria-label="${escapeHtml(t('delete'))}">×</button>
+                <button class="icon-button icon-button-danger" type="button" data-action="delete-item" data-collection="members" data-id="${escapeHtml(person.id)}" aria-label="${escapeHtml(t('delete'))}">${iconSvg('trash')}</button>
               </div>
             `).join('') : `<p class="muted">${escapeHtml(t('noItems'))}</p>`}
           </div>
         </div>
-
         <details class="other-bills access-accordion">
           <summary>${escapeHtml(t('accessMatrixToggle'))}</summary>
           <div class="sharing-list sharing-list-padded">
@@ -549,18 +840,9 @@ function renderSettings(context = {}) {
           <div><h2>${escapeHtml(t('settingsLegal'))}</h2></div>
         </div>
         <div class="settings-link-list">
-          <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="terms">
-            <span>${escapeHtml(t('terms'))}</span>
-            ${iconSvg('chevronRight')}
-          </button>
-          <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="privacy">
-            <span>${escapeHtml(t('privacyPolicy'))}</span>
-            ${iconSvg('chevronRight')}
-          </button>
-          <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="cookies">
-            <span>${escapeHtml(t('cookies'))}</span>
-            ${iconSvg('chevronRight')}
-          </button>
+          <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="terms"><span>${escapeHtml(t('terms'))}</span>${iconSvg('chevronRight')}</button>
+          <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="privacy"><span>${escapeHtml(t('privacyPolicy'))}</span>${iconSvg('chevronRight')}</button>
+          <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="cookies"><span>${escapeHtml(t('cookies'))}</span>${iconSvg('chevronRight')}</button>
         </div>
       </section>
     </div>

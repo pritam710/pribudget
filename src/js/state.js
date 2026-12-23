@@ -1,7 +1,10 @@
+import { normalizeLoan } from './finance.js';
+
 const family = ['grp_family'];
 const share = (groups = family, members = []) => ({ private: false, groups: [...groups], members: [...members] });
 
 export const DEFAULT_STATE = {
+  schemaVersion: 2,
   activePage: 'overview',
   viewerRole: 'self',
   language: 'en',
@@ -19,36 +22,119 @@ export const DEFAULT_STATE = {
     { id: 'mem_office', name: 'Colleague', nameKey: 'seedOfficePartner', icon: 'person', groupIds: ['grp_office'] }
   ],
   incomes: [
-    { id: 1, name: 'Example lending', nameKey: 'seedLending', type: 'lending', principal: 125000, monthlyAmount: 4500, baseRent: 0, tenantLightBill: 0, sharedWith: share([], ['mem_m1']) },
-    { id: 2, name: 'Example rental', nameKey: 'seedRental', type: 'rental', principal: 0, monthlyAmount: 10700, baseRent: 9500, tenantLightBill: 1200, sharedWith: share(family, ['mem_m1', 'mem_m2']) },
-    { id: 3, name: 'Example monthly income', nameKey: 'seedSalary', type: 'direct', principal: 0, monthlyAmount: 55000, baseRent: 0, tenantLightBill: 0, sharedWith: share(['grp_family', 'grp_office']) },
-    { id: 4, name: 'Example project income', nameKey: 'seedProjectIncome', type: 'direct', principal: 0, monthlyAmount: 3000, baseRent: 0, tenantLightBill: 0, sharedWith: share(['grp_friends'], ['mem_friend']) }
+    { id: 1, name: 'Example lending', nameKey: 'seedLending', type: 'lending', principal: 125000, monthlyAmount: 4500, baseRent: 0, tenantLightBill: 0, notes: '', sharedWith: share([], ['mem_m1']) },
+    { id: 2, name: 'Example rental', nameKey: 'seedRental', type: 'rental', principal: 0, monthlyAmount: 10700, baseRent: 9500, tenantLightBill: 1200, notes: '', sharedWith: share(family, ['mem_m1', 'mem_m2']) },
+    { id: 3, name: 'Example monthly income', nameKey: 'seedSalary', type: 'direct', principal: 0, monthlyAmount: 55000, baseRent: 0, tenantLightBill: 0, notes: '', sharedWith: share(['grp_family', 'grp_office']) },
+    { id: 4, name: 'Example project income', nameKey: 'seedProjectIncome', type: 'direct', principal: 0, monthlyAmount: 3000, baseRent: 0, tenantLightBill: 0, notes: '', sharedWith: share(['grp_friends'], ['mem_friend']) }
   ],
   properties: [
-    { id: 501, icon: 'building', name: 'Example rental property', nameKey: 'seedRentedProperty', value: 3200000, note: 'Sample monthly rent plus tenant utility bill', noteKey: 'seedRentedNote', sharedWith: share(family, ['mem_m1']) },
-    { id: 502, icon: 'home', name: 'Example home', nameKey: 'seedFamilyHome', value: 4700000, note: 'Sample primary residence', noteKey: 'seedFamilyNote', sharedWith: share(family, ['mem_m1', 'mem_m2']) },
-    { id: 503, icon: 'land', name: 'Example land', nameKey: 'seedFamilyPlot', value: 900000, note: 'Sample land holding', noteKey: 'seedPlotNote', sharedWith: share(family) }
+    { id: 501, assetType: 'real_estate', icon: 'building', name: 'Example rental property', nameKey: 'seedRentedProperty', value: 3200000, note: 'Sample monthly rent plus tenant utility bill', noteKey: 'seedRentedNote', sharedWith: share(family, ['mem_m1']) },
+    { id: 502, assetType: 'real_estate', icon: 'home', name: 'Example home', nameKey: 'seedFamilyHome', value: 4700000, note: 'Sample primary residence', noteKey: 'seedFamilyNote', sharedWith: share(family, ['mem_m1', 'mem_m2']) },
+    { id: 503, assetType: 'fd_rd', icon: 'bank', name: 'Bank Fixed Deposit', nameKey: 'seedFdAsset', value: 450000, note: 'Sample 7.1% p.a. term deposit', noteKey: 'seedFdNote', sharedWith: share(family) },
+    { id: 504, assetType: 'equity', icon: 'chart', name: 'Index Mutual Funds', nameKey: 'seedEquityAsset', value: 380000, note: 'Sample diversified equity portfolio', noteKey: 'seedEquityNote', sharedWith: share(family) },
+    { id: 505, assetType: 'gold', icon: 'gold', name: 'Gold Reserve', nameKey: 'seedGoldAsset', value: 220000, note: 'Sample sovereign gold & bullion', noteKey: 'seedGoldNote', sharedWith: share(family) },
+    { id: 506, assetType: 'cash_bank', icon: 'wallet', name: 'Savings Account', nameKey: 'seedCashAsset', value: 125000, note: 'Sample emergency liquid balance', noteKey: 'seedCashNote', sharedWith: share(family) }
   ],
   loans: [
-    { id: 101, icon: 'home', title: 'Example home loan', nameKey: 'seedHouseLoan', totalNeeded: 1100000, amountPaid: 320000, monthlyEmi: 12500, open: false, sharedWith: share(family, ['mem_m1']) },
-    { id: 102, icon: 'hand', title: 'Example personal loan', nameKey: 'seedPersonalLoan', totalNeeded: 90000, amountPaid: 25000, monthlyEmi: 3500, open: false, sharedWith: share([], ['mem_m1']) },
-    { id: 103, icon: 'device', title: 'Example device EMI', nameKey: 'seedGadgetLoan', totalNeeded: 48000, amountPaid: 12000, monthlyEmi: 3000, open: false, sharedWith: share(['grp_office']) },
-    { id: 104, icon: 'vehicle', title: 'Example vehicle EMI', nameKey: 'seedVehicleLoan', totalNeeded: 95000, amountPaid: 24000, monthlyEmi: 2800, open: false, sharedWith: share(family) }
+    {
+      id: 101,
+      icon: 'home',
+      title: 'Home Loan',
+      nameKey: 'seedHouseLoan',
+      lender: 'Example National Bank',
+      loanType: 'reducing',
+      originalPrincipal: 1100000,
+      outstandingBalance: 780000,
+      totalNeeded: 1100000,
+      amountPaid: 320000,
+      annualRate: 8.65,
+      tenureMonths: 120,
+      manualEmi: false,
+      monthlyEmi: 13727,
+      startDate: '2023-06-01',
+      compounding: 'monthly',
+      notes: 'Floating repo-linked housing loan',
+      open: false,
+      sharedWith: share(family, ['mem_m1'])
+    },
+    {
+      id: 102,
+      icon: 'hand',
+      title: 'Working Credit Line',
+      nameKey: 'seedCreditLineLoan',
+      lender: 'Example Co-op Bank',
+      loanType: 'interest_only',
+      originalPrincipal: 200000,
+      outstandingBalance: 200000,
+      totalNeeded: 200000,
+      amountPaid: 0,
+      annualRate: 10.5,
+      tenureMonths: 36,
+      manualEmi: false,
+      monthlyEmi: 1750,
+      startDate: '2025-12-01',
+      compounding: 'monthly',
+      notes: 'Interest-only monthly service; bullet principal at maturity',
+      open: false,
+      sharedWith: share([], ['mem_m1'])
+    },
+    {
+      id: 103,
+      icon: 'device',
+      title: 'Laptop / Gadget EMI',
+      nameKey: 'seedGadgetLoan',
+      lender: 'Example FinCorp',
+      loanType: 'flat',
+      originalPrincipal: 48000,
+      outstandingBalance: 36000,
+      totalNeeded: 48000,
+      amountPaid: 12000,
+      annualRate: 9.0,
+      tenureMonths: 18,
+      manualEmi: false,
+      monthlyEmi: 3027,
+      startDate: '2026-06-01',
+      compounding: 'monthly',
+      notes: 'Flat-rate consumer durable loan',
+      open: false,
+      sharedWith: share(['grp_office'])
+    },
+    {
+      id: 104,
+      icon: 'vehicle',
+      title: 'Vehicle Loan',
+      nameKey: 'seedVehicleLoan',
+      lender: 'Example Auto Finance',
+      loanType: 'reducing',
+      originalPrincipal: 240000,
+      outstandingBalance: 160000,
+      totalNeeded: 240000,
+      amountPaid: 80000,
+      annualRate: 9.25,
+      tenureMonths: 60,
+      manualEmi: false,
+      monthlyEmi: 5038,
+      startDate: '2025-01-01',
+      compounding: 'quarterly',
+      notes: 'Quarterly-compounded auto loan',
+      open: false,
+      sharedWith: share(family)
+    }
   ],
   shortLoans: [],
   buckets: [
-    { id: 203, householdKey: 'groceries', icon: 'basket', name: 'Example groceries', nameKey: 'branchGroceries', amount: 7200, items: [], sharedWith: share(family) },
-    { id: 207, householdKey: 'fuel', icon: 'vehicle', name: 'Example transport', nameKey: 'branchFuel', amount: 1800, sharedWith: share(family) },
-    { id: 201, householdKey: 'electricity', icon: 'bolt', name: 'Example electricity', nameKey: 'branchElectricity', amount: 1850, sharedWith: share(family) },
-    { id: 202, householdKey: 'gas', icon: 'flame', name: 'Example gas', nameKey: 'branchGas', amount: 1050, sharedWith: share(family) },
-    { id: 208, householdKey: 'allowance', icon: 'wallet', name: 'Example allowance', nameKey: 'branchAllowance', amount: 1800, sharedWith: share(family) },
-    { id: 205, householdKey: 'medical', icon: 'medical', name: 'Example medical reserve', nameKey: 'branchMedical', amount: 4000, sharedWith: share(family, ['mem_m1', 'mem_m2']) },
-    { id: 204, icon: 'activity', name: 'Example fitness', nameKey: 'gymDiet', amount: 2100, sharedWith: share(['grp_friends']) }
+    { id: 203, householdKey: 'groceries', icon: 'basket', name: 'Groceries & Kitchen', nameKey: 'branchGroceries', amount: 7200, items: [], notes: '', sharedWith: share(family) },
+    { id: 207, householdKey: 'fuel', icon: 'vehicle', name: 'Fuel & Transport', nameKey: 'branchFuel', amount: 1800, notes: '', sharedWith: share(family) },
+    { id: 201, householdKey: 'electricity', icon: 'bolt', name: 'Electricity Bill', nameKey: 'branchElectricity', amount: 1850, notes: '', sharedWith: share(family) },
+    { id: 202, householdKey: 'gas', icon: 'flame', name: 'Gas Cylinder / Piped Gas', nameKey: 'branchGas', amount: 1050, notes: '', sharedWith: share(family) },
+    { id: 208, householdKey: 'allowance', icon: 'wallet', name: 'Personal Allowance', nameKey: 'branchAllowance', amount: 1800, notes: '', sharedWith: share(family) },
+    { id: 205, householdKey: 'medical', icon: 'medical', name: 'Medical & Emergency', nameKey: 'branchMedical', amount: 4000, notes: '', sharedWith: share(family, ['mem_m1', 'mem_m2']) },
+    { id: 204, icon: 'activity', name: 'Fitness & Diet', nameKey: 'gymDiet', amount: 2100, notes: '', sharedWith: share(['grp_friends']) }
   ],
   smallExpenses: [
-    { id: 301, name: 'Example water and milk', nameKey: 'seedWaterExpense', amount: 540, sharedWith: share(family) },
-    { id: 302, name: 'Example servicing', nameKey: 'seedPetrolExpense', amount: 780, sharedWith: share(family) },
-    { id: 303, name: 'Example repairs', nameKey: 'seedRepairExpense', amount: 350, sharedWith: share(family) }
+    { id: 301, name: 'Water cans & milk', nameKey: 'seedWaterExpense', amount: 540, sharedWith: share(family) },
+    { id: 302, name: 'Fuel & servicing', nameKey: 'seedPetrolExpense', amount: 780, sharedWith: share(family) },
+    { id: 303, name: 'Home repairs', nameKey: 'seedRepairExpense', amount: 350, sharedWith: share(family) }
   ],
   monthlyHistory: [],
   updatedAt: new Date().toISOString()
@@ -58,6 +144,7 @@ export const state = structuredClone(DEFAULT_STATE);
 
 export function createPrivateStarterState() {
   const starter = structuredClone(DEFAULT_STATE);
+  starter.schemaVersion = 2;
   starter.activePage = 'overview';
   starter.viewerRole = 'self';
   starter.members = [];
@@ -72,7 +159,34 @@ export function createPrivateStarterState() {
   return starter;
 }
 
-function migrateHouseholdBuckets(buckets) {
+function migrateAsset(item = {}) {
+  const validTypes = ['real_estate', 'fd_rd', 'equity', 'gold', 'cash_bank', 'other'];
+  const assetType = validTypes.includes(item.assetType) ? item.assetType : 'real_estate';
+  return { ...item, assetType };
+}
+
+function migrateLoan(item = {}) {
+  const normalized = normalizeLoan(item);
+  return {
+    ...item,
+    loanType: normalized.loanType,
+    compounding: normalized.compounding,
+    lender: normalized.lender,
+    originalPrincipal: normalized.originalPrincipal,
+    outstandingBalance: normalized.outstandingBalance,
+    totalNeeded: normalized.originalPrincipal,
+    amountPaid: Math.max(0, normalized.originalPrincipal - normalized.outstandingBalance),
+    annualRate: normalized.annualRate,
+    tenureMonths: normalized.tenureMonths,
+    manualEmi: normalized.manualEmi,
+    monthlyEmi: normalized.monthlyEmi,
+    startDate: normalized.startDate,
+    notes: normalized.notes,
+    open: Boolean(item.open)
+  };
+}
+
+function migrateHouseholdBucketsV1ToV2(buckets) {
   const oldMedical = buckets.filter(bucket => [205, 206].includes(Number(bucket.id)));
   const medicalAmount = oldMedical.length ? oldMedical.reduce((total, bucket) => total + (Number(bucket.amount) || 0), 0) : undefined;
   const medicalGroups = [...new Set(oldMedical.flatMap(bucket => bucket.sharedWith?.groups || []))];
@@ -95,11 +209,17 @@ function migrateHouseholdBuckets(buckets) {
 
 export function hydrateState(saved) {
   if (!saved || typeof saved !== 'object') return state;
-  const merged = { ...DEFAULT_STATE, ...saved };
+  const merged = { ...structuredClone(DEFAULT_STATE), ...saved };
   for (const key of ['groups', 'members', 'incomes', 'properties', 'loans', 'shortLoans', 'buckets', 'smallExpenses', 'monthlyHistory']) {
     if (!Array.isArray(merged[key])) merged[key] = structuredClone(DEFAULT_STATE[key]);
   }
-  merged.buckets = migrateHouseholdBuckets(merged.buckets);
+  const isV2 = Number(saved.schemaVersion) >= 2;
+  if (!isV2) {
+    merged.buckets = migrateHouseholdBucketsV1ToV2(merged.buckets);
+  }
+  merged.properties = merged.properties.map(migrateAsset);
+  merged.loans = merged.loans.map(migrateLoan);
+  merged.schemaVersion = 2;
   if (merged.activePage === 'home') merged.activePage = 'overview';
   if (merged.activePage === 'people' || merged.activePage === 'legal') merged.activePage = 'settings';
   if (!['overview', 'incomes', 'assets', 'loans', 'bills', 'settings'].includes(merged.activePage)) merged.activePage = 'overview';
