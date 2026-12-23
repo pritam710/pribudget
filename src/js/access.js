@@ -140,7 +140,10 @@ export function getTotals(viewerFiltered = true) {
   const monthlyInflow = incomes.reduce((total, income) => total + monthlyIncome(income), 0);
   const monthlyEmi = loans.reduce((total, loan) => total + (Number(normalizeLoan(loan).monthlyEmi) || 0), 0);
   const totalDebt = loans.reduce((total, loan) => total + normalizeLoan(loan).outstandingBalance, 0);
-  const totalFutureInterest = loans.reduce((total, loan) => total + simulateAmortization(loan).totalInterest, 0);
+  const totalFutureInterest = loans.reduce((total, loan) => {
+    const sim = simulateAmortization(loan);
+    return sim.neverPaysOff ? total : total + sim.totalInterest;
+  }, 0);
   const fixedBills = buckets.reduce((total, bucket) => total + (Number(bucket.amount) || 0), 0);
   const smallTotal = smallExpenses.reduce((total, expense) => total + (Number(expense.amount) || 0), 0);
   const propertyValue = properties.reduce((total, property) => total + (Number(property.value) || 0), 0);

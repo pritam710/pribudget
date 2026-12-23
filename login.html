@@ -105,12 +105,12 @@
               <span data-i18n="authConfirmPassword">Confirm password</span>
               <input class="input" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required />
             </label>
-            <label class="legal-consent-row">
-              <input type="checkbox" id="acceptLegal" name="acceptLegal" required />
-              <span>
-                <span data-i18n="authAgreePrefix">I agree to the </span><button type="button" class="inline-legal-link" data-legal-modal="terms" data-i18n="terms">Terms & Conditions</button><span data-i18n="authAgreeAnd"> and </span><button type="button" class="inline-legal-link" data-legal-modal="privacy" data-i18n="privacyPolicy">Privacy Policy</button>.
+            <div class="legal-consent-row">
+              <input type="checkbox" id="acceptLegal" name="acceptLegal" aria-labelledby="legalConsentText" required />
+              <span id="legalConsentText">
+                <label for="acceptLegal" data-i18n="authAgreePrefix">I agree to the </label><button type="button" class="inline-legal-link" data-legal-modal="terms" data-i18n="terms">Terms & Conditions</button><label for="acceptLegal" data-i18n="authAgreeAnd"> and </label><button type="button" class="inline-legal-link" data-legal-modal="privacy" data-i18n="privacyPolicy">Privacy Policy</button>.
               </span>
-            </label>
+            </div>
             <button class="button button-primary auth-submit" type="submit" data-i18n="authCreateAccount">Create Account</button>
             <div class="auth-inline-center">
               <button class="text-button" type="button" data-switch-tab="signin" data-i18n="haveAccount">Already have an account? Sign in</button>

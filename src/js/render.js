@@ -280,7 +280,7 @@ function renderOverview() {
                 <span class="loan-icon" aria-hidden="true">${iconSvg(norm.icon)}</span>
                 <div class="preview-copy">
                   <strong>${escapeHtml(itemDisplayName(norm))}</strong>
-                  <small>${norm.annualRate.toFixed(2)}% p.a. · ${escapeHtml(loanTypeLabel(norm.loanType))}</small>
+                  <small>${norm.annualRate.toFixed(2)}% ${escapeHtml(t('perAnnumShort'))} · ${escapeHtml(loanTypeLabel(norm.loanType))}</small>
                 </div>
                 <div class="preview-right">
                   <b class="money preview-amount">${formatINR(norm.monthlyEmi)}</b>
@@ -377,6 +377,7 @@ export function renderSimulatorResultsHtml(simResult, loan) {
   const timeSavedText = simResult.monthsSaved > 0 ? formatDurationMonths(simResult.monthsSaved, t) : '—';
 
   if (isRecast) {
+    const simInterestText = simResult.simulated.neverPaysOff ? '—' : formatINR(simResult.simulated.totalInterest);
     return `
       <div class="sim-metric">
         <span>${escapeHtml(t('prepayNewEmi'))}</span>
@@ -390,17 +391,18 @@ export function renderSimulatorResultsHtml(simResult, loan) {
       </div>
       <div class="sim-metric sim-metric-accent">
         <span>${escapeHtml(t('prepayInterestSaved'))}</span>
-        <strong class="money is-positive">${formatINR(simResult.interestSaved)}</strong>
-        <small>${escapeHtml(t('futureInterestLabel'))}: ${formatINR(simResult.simulated.totalInterest)}</small>
+        <strong class="money is-positive">${simResult.simulated.neverPaysOff ? '—' : formatINR(simResult.interestSaved)}</strong>
+        <small>${escapeHtml(t('futureInterestLabel'))}: ${simInterestText}</small>
       </div>
     `;
   }
 
+  const simInterestText = simResult.simulated.neverPaysOff ? '—' : formatINR(simResult.simulated.totalInterest);
   return `
     <div class="sim-metric">
       <span>${escapeHtml(t('prepayMonthsSaved'))}</span>
       <strong class="is-positive">${escapeHtml(timeSavedText)}</strong>
-      <small>${escapeHtml(formatDurationMonths(simResult.simulated.months, t))}</small>
+      <small>${escapeHtml(simResult.simulated.neverPaysOff ? t('emiTooLow') : formatDurationMonths(simResult.simulated.months, t))}</small>
     </div>
     <div class="sim-metric">
       <span>${escapeHtml(t('prepayNewPayoff'))}</span>
@@ -409,8 +411,8 @@ export function renderSimulatorResultsHtml(simResult, loan) {
     </div>
     <div class="sim-metric sim-metric-accent">
       <span>${escapeHtml(t('prepayInterestSaved'))}</span>
-      <strong class="money is-positive">${formatINR(simResult.interestSaved)}</strong>
-      <small>${escapeHtml(t('futureInterestLabel'))}: ${formatINR(simResult.simulated.totalInterest)}</small>
+      <strong class="money is-positive">${simResult.simulated.neverPaysOff ? '—' : formatINR(simResult.interestSaved)}</strong>
+      <small>${escapeHtml(t('futureInterestLabel'))}: ${simInterestText}</small>
     </div>
   `;
 }
@@ -473,12 +475,12 @@ function renderLoans(simStateMap) {
         </div>
         <div class="loan-stat">
           <span>${escapeHtml(t('interestRateLabel'))}</span>
-          <strong class="money">${loan.annualRate.toFixed(2)}% p.a.</strong>
+          <strong class="money">${loan.annualRate.toFixed(2)}% ${escapeHtml(t('perAnnumShort'))}</strong>
           ${loan.loanType === 'flat' ? `<small class="apr-note">${escapeHtml(t('effectiveAprNote', { rate: baseSim.effectiveApr.toFixed(1) }))}</small>` : `<small>${percent}% ${escapeHtml(t('paidOff'))}</small>`}
         </div>
         <div class="loan-stat">
           <span>${escapeHtml(t('futureInterestLabel'))}</span>
-          <strong class="money ${baseSim.totalInterest > 0 ? 'is-negative' : ''}">${formatINR(baseSim.totalInterest)}</strong>
+          <strong class="money ${!baseSim.neverPaysOff && baseSim.totalInterest > 0 ? 'is-negative' : ''}">${baseSim.neverPaysOff ? '—' : formatINR(baseSim.totalInterest)}</strong>
           <small>${escapeHtml(remainingText)}</small>
         </div>
       </div>
@@ -508,7 +510,7 @@ function renderLoans(simStateMap) {
             <div class="sim-head">
               <div>
                 <p class="eyebrow">${escapeHtml(t('prepayTitle'))}</p>
-                <h3>${escapeHtml(t('prepaySliderLabel'))}: <span class="money is-positive" data-sim-readout="${escapeHtml(loan.id)}">+${formatINR(simState.extraMonthly)}/mo</span></h3>
+                <h3>${escapeHtml(t('prepaySliderLabel'))}: <span class="money is-positive" data-sim-readout="${escapeHtml(loan.id)}">+${formatINR(simState.extraMonthly)}${escapeHtml(t('perMonthShort'))}</span></h3>
               </div>
               ${loan.loanType === 'reducing' ? `
                 <div class="segmented" role="group" aria-label="${escapeHtml(t('prepayTitle'))}">
@@ -933,7 +935,7 @@ function renderActionFieldsHtml(proposal) {
   if (fields.incomeType) push(t('type'), fields.incomeType);
   if (fields.originalPrincipal !== undefined) push(t('originalPrincipal'), formatINR(fields.originalPrincipal));
   if (fields.outstandingBalance !== undefined) push(t('outstandingBalance'), formatINR(fields.outstandingBalance));
-  if (fields.annualRate !== undefined) push(t('annualRate'), `${fields.annualRate}% p.a.`);
+  if (fields.annualRate !== undefined) push(t('annualRate'), `${fields.annualRate}% ${t('perAnnumShort')}`);
   if (fields.tenureMonths !== undefined) push(t('tenureMonths'), `${fields.tenureMonths} mos`);
   if (fields.monthlyEmi !== undefined) push(t('loanSummary'), formatINR(fields.monthlyEmi));
   if (fields.amount !== undefined) push(t('amount'), formatINR(fields.amount));

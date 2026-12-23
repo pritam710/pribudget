@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /login.html
 Disallow: /index.html?mode=private
-Sitemap: https://YOUR-DOMAIN.example/sitemap.xml
+Sitemap: https://pritam710.github.io/pribudget/sitemap.xml

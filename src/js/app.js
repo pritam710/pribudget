@@ -45,6 +45,7 @@ import {
 } from './render.js';
 import {
   clearPinUnlocked,
+  getPinLockoutStatus,
   getSavedLanguage,
   getSavedTheme,
   hasPinEnabled,
@@ -146,9 +147,11 @@ function showPinLock() {
   document.getElementById('appFrame').hidden = true;
   pinOverlay.hidden = false;
   translateDom(pinOverlay);
+  renderPinLockoutState(getPinScope());
 }
 
 function hidePinLock() {
+  stopPinLockoutTimer();
   pinOverlay.hidden = true;
   document.getElementById('appFrame').hidden = false;
 }
@@ -331,7 +334,7 @@ function renderLoanDialog(existing = null) {
         <option value="hand" ${loan.icon === 'hand' ? 'selected' : ''}>${escapeHtml(t('loanTypeInterestOnly'))}</option>
         <option value="vehicle" ${loan.icon === 'vehicle' ? 'selected' : ''}>${escapeHtml(t('seedVehicleLoan'))}</option>
         <option value="device" ${loan.icon === 'device' ? 'selected' : ''}>${escapeHtml(t('seedGadgetLoan'))}</option>
-        <option value="bank" ${loan.icon === 'bank' ? 'selected' : ''}>${escapeHtml(t('lenderName'))}</option>
+        <option value="bank" ${loan.icon === 'bank' ? 'selected' : ''}>${escapeHtml(t('iconBank'))}</option>
         <option value="wallet" ${loan.icon === 'wallet' ? 'selected' : ''}>${escapeHtml(t('assetTypeOther'))}</option>
       </select></label>
     </div>
@@ -490,14 +493,17 @@ function updateLoanSimulatorDom(loanId) {
   const simState = loanSimState.get(String(loanId)) || { extraMonthly: 0, mode: 'tenure' };
   const effectiveMode = loan.loanType === 'reducing' ? simState.mode : 'tenure';
   const simResult = simulatePrepayment(loan, { extraMonthly: simState.extraMonthly, mode: effectiveMode });
+  const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+    ? CSS.escape(String(loanId))
+    : String(loanId).replace(/["\\]/g, '\\$&');
 
-  const readout = document.querySelector(`[data-sim-readout="${loanId}"]`);
-  if (readout) readout.textContent = `+${formatINR(simState.extraMonthly)}/mo`;
+  const readout = document.querySelector(`[data-sim-readout="${safeId}"]`);
+  if (readout) readout.textContent = `+${formatINR(simState.extraMonthly)}${t('perMonthShort')}`;
 
-  const resultsContainer = document.querySelector(`[data-sim-results="${loanId}"]`);
+  const resultsContainer = document.querySelector(`[data-sim-results="${safeId}"]`);
   if (resultsContainer) resultsContainer.innerHTML = renderSimulatorResultsHtml(simResult, loan);
 
-  const noteEl = document.querySelector(`[data-sim-note="${loanId}"]`);
+  const noteEl = document.querySelector(`[data-sim-note="${safeId}"]`);
   if (noteEl) {
     const noteText = loan.loanType === 'interest_only'
       ? t('prepayBulletNote')
@@ -510,7 +516,7 @@ function updateLoanSimulatorDom(loanId) {
     noteEl.hidden = !noteText;
   }
 
-  const tbody = document.querySelector(`[data-sim-schedule="${loanId}"]`);
+  const tbody = document.querySelector(`[data-sim-schedule="${safeId}"]`);
   if (tbody) tbody.innerHTML = renderScheduleRowsHtml(simResult.simulated.schedule);
 }
 
@@ -766,6 +772,43 @@ function savePartPaymentForm(form) {
   showToast(t('partPaymentApplied', { amount: formatINR(applied) }));
 }
 
+let pinLockoutTimer = null;
+
+function stopPinLockoutTimer() {
+  if (pinLockoutTimer) {
+    clearInterval(pinLockoutTimer);
+    pinLockoutTimer = null;
+  }
+}
+
+function renderPinLockoutState(scope = getPinScope()) {
+  const status = getPinLockoutStatus(scope);
+  if (status.locked) {
+    pinUnlockError.textContent = t('pinLockedOut', { seconds: status.remainingSeconds });
+    pinUnlockError.hidden = false;
+    if (!pinLockoutTimer) {
+      pinLockoutTimer = setInterval(() => {
+        const next = getPinLockoutStatus(getPinScope());
+        if (!next.locked) {
+          stopPinLockoutTimer();
+          if (pinUnlockError && !pinOverlay.hidden) {
+            pinUnlockError.hidden = true;
+            pinUnlockError.textContent = '';
+          }
+          return;
+        }
+        if (pinUnlockError && !pinOverlay.hidden) {
+          pinUnlockError.textContent = t('pinLockedOut', { seconds: next.remainingSeconds });
+          pinUnlockError.hidden = false;
+        }
+      }, 1000);
+    }
+    return true;
+  }
+  stopPinLockoutTimer();
+  return false;
+}
+
 async function handlePinForm(formType, form) {
   const values = new FormData(form);
   const scope = getPinScope();
@@ -780,15 +823,22 @@ async function handlePinForm(formType, form) {
     return;
   }
   if (formType === 'pin-change') {
+    const lockStatus = getPinLockoutStatus(scope);
+    if (lockStatus.locked) {
+      showToast(t('pinLockedOut', { seconds: lockStatus.remainingSeconds }), true);
+      return;
+    }
     const currentPin = String(values.get('currentPin') || '').trim();
     const valid = await verifyPinForScope(scope, currentPin);
     if (!valid) {
-      showToast(t('pinWrongCurrent'), true);
+      const next = getPinLockoutStatus(scope);
+      showToast(next.locked ? t('pinLockedOut', { seconds: next.remainingSeconds }) : t('pinWrongCurrent'), true);
       return;
     }
   }
   try {
     await setPinForScope(scope, newPin);
+    stopPinLockoutTimer();
     form.reset();
     refresh();
     showToast(t('pinSaved'));
@@ -798,23 +848,35 @@ async function handlePinForm(formType, form) {
 }
 
 async function handlePinDigitInput(digit) {
+  const scope = getPinScope();
+  if (renderPinLockoutState(scope)) {
+    pinEntryBuffer = '';
+    updatePinDots();
+    return;
+  }
   if (pinVerifying || pinEntryBuffer.length >= 4) return;
   pinEntryBuffer += digit;
   pinUnlockError.hidden = true;
   updatePinDots();
   if (pinEntryBuffer.length === 4) {
     pinVerifying = true;
-    const ok = await verifyPinForScope(getPinScope(), pinEntryBuffer);
+    const ok = await verifyPinForScope(scope, pinEntryBuffer);
     pinVerifying = false;
     if (ok) {
+      stopPinLockoutTimer();
       pinEntryBuffer = '';
       hidePinLock();
       refresh();
     } else {
       pinEntryBuffer = '';
       updatePinDots();
-      pinUnlockError.textContent = t('pinUnlockError');
-      pinUnlockError.hidden = false;
+      const status = getPinLockoutStatus(scope);
+      if (status.locked) {
+        renderPinLockoutState(scope);
+      } else {
+        pinUnlockError.textContent = t('pinAttemptsLeft', { count: status.attemptsLeft });
+        pinUnlockError.hidden = false;
+      }
     }
   }
 }
@@ -1141,7 +1203,7 @@ async function handleJsonBackupFile(file) {
       showToast(t('importJsonInvalid', { error: check.error }), true);
       return;
     }
-    pendingRestoreData = parsed;
+    pendingRestoreData = check.sanitized;
     openDialog('confirm-restore', { counts: check.counts });
   } catch (error) {
     showToast(t('importJsonInvalid', { error: error.message || 'Malformed JSON' }), true);
@@ -1636,6 +1698,13 @@ document.addEventListener('click', event => {
 });
 
 document.addEventListener('keydown', event => {
+  if (event.target?.id === 'aiPromptInput' && event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    const form = event.target.closest('form[data-form="ai-prompt"]');
+    if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
+    else if (event.target.value.trim()) runAiPromptAndRender(event.target.value);
+    return;
+  }
   if (pinOverlay.hidden) return;
   if (/^\d$/.test(event.key)) {
     event.preventDefault();

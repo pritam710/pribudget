@@ -149,24 +149,76 @@ export function hasPinEnabled(scope = 'demo') {
   return Boolean(getPinConfig(scope));
 }
 
+const PIN_ATTEMPTS_PREFIX = 'pribudget_pin_attempts_v1:';
+const MAX_PIN_ATTEMPTS = 5;
+const PIN_LOCKOUT_MS = 30 * 1000;
+
+export function getPinLockoutStatus(scope = 'demo') {
+  try {
+    const raw = localStorage.getItem(`${PIN_ATTEMPTS_PREFIX}${scope}`);
+    const parsed = raw ? JSON.parse(raw) : null;
+    const attempts = Math.max(0, Number(parsed?.attempts) || 0);
+    const lockedUntil = Number(parsed?.lockedUntil) || 0;
+    const remainingMs = Math.max(0, lockedUntil - Date.now());
+    return {
+      attempts,
+      lockedUntil,
+      locked: remainingMs > 0,
+      remainingSeconds: Math.ceil(remainingMs / 1000),
+      attemptsLeft: Math.max(0, MAX_PIN_ATTEMPTS - attempts)
+    };
+  } catch {
+    return { attempts: 0, lockedUntil: 0, locked: false, remainingSeconds: 0, attemptsLeft: MAX_PIN_ATTEMPTS };
+  }
+}
+
+export function recordPinFailure(scope = 'demo') {
+  const current = getPinLockoutStatus(scope);
+  const attempts = current.locked ? current.attempts : current.attempts + 1;
+  const lockedUntil = attempts >= MAX_PIN_ATTEMPTS ? Date.now() + PIN_LOCKOUT_MS : 0;
+  try {
+    localStorage.setItem(`${PIN_ATTEMPTS_PREFIX}${scope}`, JSON.stringify({ attempts, lockedUntil }));
+  } catch {
+    // Ignore storage quota issues.
+  }
+  return getPinLockoutStatus(scope);
+}
+
+export function clearPinFailures(scope = 'demo') {
+  try {
+    localStorage.removeItem(`${PIN_ATTEMPTS_PREFIX}${scope}`);
+  } catch {
+    // Ignore storage quota issues.
+  }
+}
+
 export async function setPinForScope(scope, pin) {
   if (!isValidPin(pin)) throw new Error('INVALID_PIN');
   const record = await hashSecret(pin);
   localStorage.setItem(`${PIN_PREFIX}${scope}`, JSON.stringify({ ...record, updatedAt: new Date().toISOString() }));
+  clearPinFailures(scope);
   markPinUnlocked(scope);
 }
 
 export function removePinForScope(scope) {
   localStorage.removeItem(`${PIN_PREFIX}${scope}`);
+  clearPinFailures(scope);
   clearPinUnlocked(scope);
 }
 
 export async function verifyPinForScope(scope, pin) {
+  const status = getPinLockoutStatus(scope);
+  if (status.locked) return false;
   if (!isValidPin(pin)) return false;
   const record = getPinConfig(scope);
   if (!record) return true;
   const ok = await verifySecret(pin, record);
-  if (ok) markPinUnlocked(scope);
+  if (ok) {
+    clearPinFailures(scope);
+    markPinUnlocked(scope);
+  } else {
+    recordPinFailure(scope);
+  }
   return ok;
 }
 

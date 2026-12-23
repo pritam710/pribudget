@@ -315,9 +315,19 @@ export function parseOfflinePrompt(promptText) {
     };
   }
 
+  // Reject negative amounts cleanly in offline mode
+  if (/(?:^|\s|₹|rs\.?|inr)-\s*\d/i.test(text) && /\b(log|add|spent|spend|record|update|set|change|create|new)\b/i.test(text)) {
+    return {
+      source: 'offline',
+      action: 'answer_question',
+      summary: 'Invalid negative amount',
+      answer: 'Amounts must be zero or positive. Please enter a positive amount like "Log ₹500 grocery expense".'
+    };
+  }
+
   // Update bill
   if (/(update|set|change)\b/i.test(text) && /\bbill\b/i.test(text)) {
-    const amtMatch = /(?:to|as)\s*(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?\s*(?:l|lac|lakh|cr|k)?)/i.exec(text);
+    const amtMatch = /(?:to|as)\s*(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?(?:\s*(?:l|lac|lakh|lakhs|cr|crore|crores|k)\b)?)/i.exec(text);
     const amount = amtMatch ? Math.round(parseIndianNumber(amtMatch[1])) : NaN;
     const nameMatch = /(?:update|set|change)\s+(?:my\s+|the\s+)?(.+?)\s+bill/i.exec(text);
     const billQuery = nameMatch ? nameMatch[1].trim() : '';
@@ -336,7 +346,7 @@ export function parseOfflinePrompt(promptText) {
 
   // Add loan
   if (/\b(add|create|new)\b/i.test(text) && /\b(loan|emi|mortgage)\b/i.test(text)) {
-    const amtMatch = /(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d+)?\s*(?:l|lac|lakh|lakhs|cr|crore|k)?)|([\d,]+(?:\.\d+)?\s*(?:l|lac|lakh|lakhs|cr|crore|k))/i.exec(text);
+    const amtMatch = /(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d+)?(?:\s*(?:l|lac|lakh|lakhs|cr|crore|crores|k)\b)?)|([\d,]+(?:\.\d+)?\s*(?:l|lac|lakh|lakhs|cr|crore|crores|k)\b)/i.exec(text);
     const principal = amtMatch ? Math.round(parseIndianNumber(amtMatch[1] || amtMatch[2])) : 0;
     const rateMatch = /([\d.]+)\s*%/i.exec(text);
     const annualRate = rateMatch ? Number(rateMatch[1]) : 9.0;
@@ -524,13 +534,21 @@ function matchLoanOrBillId(target, text) {
 
 function extractMerchant(text, bank) {
   const patterns = [
-    /\b(?:towards|info[:\s]+|at|to|for)\s*([A-Za-z0-9][A-Za-z0-9 &._*/@-]{2,42}?)(?=\s*(?:\bon\b|\bref\b|\bavl\b|\bbal\b|\bvia\b|\bupi[:\s]|\bnot you\b|\.|$|,|\n))/i,
-    /\bfrom\s+([A-Za-z0-9][A-Za-z0-9 &._*/@-]{2,40}?)(?=\s*(?:\bon\b|\bref\b|\bavl\b|\bbal\b|\.|$|,|\n))/i
+    /\binfo[:\s]+([A-Za-z0-9][A-Za-z0-9 &._*/@-]{2,48}?)(?=\s*(?:\bon\b|\bref\b|\bavl\b|\bbal\b|\bvia\b|\bnot you\b|\.|$|,|\n))/gi,
+    /\btowards\s+([A-Za-z0-9][A-Za-z0-9 &._*/@-]{2,44}?)(?=\s*(?:\bon\b|\bref\b|\bavl\b|\bbal\b|\bvia\b|\bupi[:\s]|\bnot you\b|;|\.|$|,|\n))/gi,
+    /\bat\s+([A-Za-z0-9][A-Za-z0-9 &._*/@-]{2,44}?)(?=\s*(?:\bon\b|\bref\b|\bavl\b|\bbal\b|\bvia\b|\bupi[:\s]|\bnot you\b|;|\.|$|,|\n))/gi,
+    /\bfor\s+([A-Za-z0-9][A-Za-z0-9 &._*/@-]{2,42}?)(?=\s*(?:\bon\b|\bref\b|\bavl\b|\bbal\b|\bvia\b|\bupi[:\s]|\bnot you\b|;|\.|$|,|\n))/gi,
+    /\bto\s+([A-Za-z0-9][A-Za-z0-9 &._*/@-]{2,42}?)(?=\s*(?:\bon\b|\bref\b|\bavl\b|\bbal\b|\bvia\b|\bupi[:\s]|\bnot you\b|;|\.|$|,|\n))/gi,
+    /\bfrom\s+([A-Za-z0-9][A-Za-z0-9 &._*/@-]{2,40}?)(?=\s*(?:\bon\b|\bref\b|\bavl\b|\bbal\b|;|\.|$|,|\n))/gi
   ];
   for (const rx of patterns) {
-    const m = rx.exec(text);
-    if (m) {
-      const clean = m[1].replace(/\b(a\/c|acct|account|card|ending|xx\d+)\b/gi, '').replace(/\s+/g, ' ').trim();
+    let m;
+    while ((m = rx.exec(text)) !== null) {
+      const clean = m[1]
+        .replace(/\b(a\/c|acct|account|card|ending|no\.?|xx+\d+|\*+\d+)\b/gi, '')
+        .replace(/\s+/g, ' ')
+        .replace(/^[-:/.\s]+|[-:/.\s]+$/g, '')
+        .trim();
       if (clean.length >= 2) return clean;
     }
   }
@@ -559,7 +577,8 @@ export function parseBankSmsText(rawText) {
     const amount = Math.round(Number(String(rawNum).replace(/,/g, '')));
     if (!Number.isFinite(amount) || amount <= 0) return;
 
-    const isCredit = /\b(credited|received|deposited|salary|refund|reversed)\b/i.test(chunk) && !/\bdebited\b/i.test(chunk);
+    const isReversal = /\b(credited\s+back|reversed|refunded|reversal|chargeback)\b/i.test(chunk);
+    const isCredit = isReversal || (/\b(credited|received|deposited|salary|refund)\b/i.test(chunk) && !/\bdebited\b/i.test(chunk));
     const direction = isCredit ? 'credit' : 'debit';
     const bank = detectBank(chunk);
     const date = parseFlexibleDate(chunk);
@@ -633,13 +652,14 @@ export function parseBankCsv(csvText) {
 
   if (headerIdx < 0) return [];
 
-  const idxOf = rx => headers.findIndex(h => rx.test(h));
+  const isCombinedTypeCol = h => /dr\s*\/\s*cr|cr\s*\/\s*dr|debit\s*\/\s*credit|^type$|txn type/.test(h);
+  const idxOf = (rx, excludeCombined = false) => headers.findIndex(h => (!excludeCombined || !isCombinedTypeCol(h)) && rx.test(h));
   const dateCol = idxOf(/txn date|transaction date|value date|date/);
   const descCol = idxOf(/desc|narr|partic|remark|detail|merchant/);
-  const debitCol = idxOf(/debit|withdraw|\bdr\b|paid out/);
-  const creditCol = idxOf(/credit|deposit|\bcr\b|paid in/);
-  const amountCol = idxOf(/^amount$|txn amount|transaction amount/);
-  const typeCol = idxOf(/^type$|dr\/cr|txn type/);
+  const debitCol = idxOf(/debit|withdraw|\bdr\b|paid out/, true);
+  const creditCol = idxOf(/credit|deposit|\bcr\b|paid in/, true);
+  const amountCol = idxOf(/^amount$|txn amount|transaction amount|amount\s*\(/);
+  const typeCol = idxOf(/^type$|dr\s*\/\s*cr|cr\s*\/\s*dr|debit\s*\/\s*credit|txn type/);
 
   const results = [];
   for (let i = headerIdx + 1; i < lines.length; i += 1) {
@@ -665,7 +685,7 @@ export function parseBankCsv(csvText) {
       const rawAmt = String(cols[amountCol] || '');
       amount = cleanCsvAmount(rawAmt);
       const tVal = typeCol >= 0 ? String(cols[typeCol] || '').toLowerCase() : '';
-      direction = /cr|credit/.test(tVal) || /\bcr\b/i.test(rawAmt) || (!rawAmt.trim().startsWith('-') && /salary|credit|refund/i.test(desc)) ? 'credit' : 'debit';
+      direction = /\b(cr|credit)\b/.test(tVal) || /\bcr\b/i.test(rawAmt) || (!tVal && !rawAmt.trim().startsWith('-') && /salary|credit|refund/i.test(desc)) ? 'credit' : 'debit';
     }
 
     amount = Math.round(amount);
@@ -768,6 +788,23 @@ export function buildLedgerCsvExport() {
   return '\uFEFF' + rows.map(row => row.map(sanitizeCsvCell).join(',')).join('\r\n');
 }
 
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function sanitizeBackupValue(value) {
+  if (Array.isArray(value)) {
+    return value.map(sanitizeBackupValue);
+  }
+  if (value && typeof value === 'object') {
+    const clean = {};
+    for (const key of Object.keys(value)) {
+      if (UNSAFE_KEYS.has(key)) continue;
+      clean[key] = sanitizeBackupValue(value[key]);
+    }
+    return clean;
+  }
+  return value;
+}
+
 export function validateBackupPayload(parsed) {
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     return { valid: false, error: 'Backup file must be a JSON object.' };
@@ -777,15 +814,30 @@ export function validateBackupPayload(parsed) {
     if (!Array.isArray(parsed[key])) {
       return { valid: false, error: `Missing or invalid "${key}" array in backup.` };
     }
+    if (parsed[key].some(entry => !entry || typeof entry !== 'object' || Array.isArray(entry))) {
+      return { valid: false, error: `Invalid non-object entry inside "${key}" array.` };
+    }
   }
+  const optionalArrays = ['smallExpenses', 'groups', 'members', 'shortLoans', 'monthlyHistory'];
+  for (const key of optionalArrays) {
+    if (parsed[key] === undefined) continue;
+    if (!Array.isArray(parsed[key])) {
+      return { valid: false, error: `Invalid "${key}" array in backup.` };
+    }
+    if (parsed[key].some(entry => !entry || typeof entry !== 'object' || Array.isArray(entry))) {
+      return { valid: false, error: `Invalid non-object entry inside "${key}" array.` };
+    }
+  }
+  const sanitized = sanitizeBackupValue(parsed);
   return {
     valid: true,
+    sanitized,
     counts: {
-      loans: parsed.loans.length,
-      assets: parsed.properties.length,
-      incomes: parsed.incomes.length,
-      bills: parsed.buckets.length,
-      expenses: Array.isArray(parsed.smallExpenses) ? parsed.smallExpenses.length : 0
+      loans: sanitized.loans.length,
+      assets: sanitized.properties.length,
+      incomes: sanitized.incomes.length,
+      bills: sanitized.buckets.length,
+      expenses: Array.isArray(sanitized.smallExpenses) ? sanitized.smallExpenses.length : 0
     }
   };
 }

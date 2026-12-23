@@ -3,6 +3,26 @@
 All notable changes to PriBudget are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0] - 2026-12-23 (Production Audit Hardening)
+
+### Fixed
+- **Mobile 375px Wrapping**: Added `min-width: 0; overflow-wrap: anywhere;` to `.card-top > div`, `.card-top h2`, `.asset-title > div`, `.bill-title h3`, and `.loan-heading h2` so long unbroken names never push Edit/Delete buttons offscreen.
+- **Offline AI Unit Regex**: Added word boundaries (`\b`) after Indian unit suffixes (`l`, `lac`, `lakh`, `lakhs`, `cr`, `crore`, `crores`, `k`) so prompts like `"₹50,000 loan"` parse accurately as `50000` instead of multiplying by lakh.
+- **Bank CSV `Dr/Cr` Column**: Excluded combined type headers (`dr/cr`, `cr/dr`, `debit/credit`, `type`) from `debitCol`/`creditCol` matching so `Amount` + `Dr/Cr` statements import accurately.
+- **Negative Amortization Display**: Displayed `"—"` (with `EMI too low`) for Future Interest on loans where `neverPaysOff` is true and excluded them from finite `totalFutureInterest` totals.
+- **Offline Negative Amount Validation**: Rejected negative prompts like `"Log -500 expense"` with a clear validation message.
+- **SMS Parser Merchant & Reversals**: Prioritized `Info:` / `towards` / `at` before `to`, continued scanning past stripped account markers, and classified `"credited back"` / `"reversed"` / `"refunded"` alerts as credits.
+- **Quick PIN Lockout**: Added per-scope failed-attempt tracking in `src/js/security.js` with a 30-second cooldown after 5 consecutive wrong entries and live countdown display alongside `"Forgot PIN? Log out"`.
+
+### Changed
+- Added localized `iconBank`, `perMonthShort`, `perAnnumShort`, `pinAttemptsLeft`, and `pinLockedOut` keys and localized `Quick PIN` / `p.a.` / `/mo` labels in Hindi and Marathi.
+- Improved mobile `.toast` clearance above `#aiFab` (`z-index: 70`, `bottom: calc(138px + env(safe-area-inset-bottom))`).
+- Fixed Register legal consent accessible label in `login.html` without nesting modal `<button>` elements inside `<label>`.
+- Replaced placeholder `https://YOUR-DOMAIN.example/` URLs with `https://pritam710.github.io/pribudget/` in `index.html`, `robots.txt`, and `sitemap.xml`.
+- Hardened `updateLoanSimulatorDom` with `CSS.escape()` and hardened `validateBackupPayload` against non-object array entries and `__proto__`/`constructor`/`prototype` keys.
+- Added `Enter`-to-send (`Shift+Enter` newline) support inside the AI chat textarea.
+- Bumped service worker cache in `sw.js` to `pribudget-shell-v4`.
+
 ## [1.2.0] - 2026-12-23 (Phase 3)
 
 ### Added
