@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect x="2" y="2" width="60" height="60" rx="8" fill="#1f5e3b"/>
-  <path d="M14 48 27 15h10l13 33h-9l-3-8H26l-3 8zm15-15h6l-3-9z" fill="#fcf9f4"/>
-  <circle cx="47" cy="46" r="3" fill="#dbe8d9"/>
+  <rect x="2" y="2" width="60" height="60" rx="12" fill="#1f5e3b"/>
+  <text x="32" y="45" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="38" font-weight="700" fill="#fcf9f4">₹</text>
+  <circle cx="48" cy="48" r="3.5" fill="#dbe8d9"/>
 </svg>

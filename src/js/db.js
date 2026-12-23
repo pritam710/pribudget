@@ -1,26 +1,36 @@
 import { CLOUD_CONFIGURED, SUPABASE_ANON_KEY, SUPABASE_URL } from './config.js';
+import {
+  clearLocalSession,
+  getLocalSession,
+  registerLocalAccount,
+  signInLocalAccount
+} from './security.js';
 
-const DEMO_STORAGE_KEY = 'arthanote_demo_v2';
-const USER_STORAGE_PREFIX = 'arthanote_user_v1:';
+const DEMO_STORAGE_KEY = 'pribudget_demo_v1';
+const USER_STORAGE_PREFIX = 'pribudget_user_v1:';
+const SUPABASE_AUTH_STORAGE_KEY = 'pribudget-supabase-auth';
+
 let supabaseClient = null;
 let activeUser = null;
+let activeAuthMode = 'demo';
 let storageKey = DEMO_STORAGE_KEY;
 let onCloudStatus = () => {};
 let onCloudState = () => {};
-let onSignedOut = () => {};
 let lastSyncTimer = 0;
 let localRevision = 0;
 let cloudInitialLoadFinished = false;
 let authSubscription = null;
 
-function useDemoStorage() {
+export function useDemoStorage() {
   activeUser = null;
+  activeAuthMode = 'demo';
   storageKey = DEMO_STORAGE_KEY;
   cloudInitialLoadFinished = false;
 }
 
-function useUserStorage(user) {
+function useUserStorage(user, mode = 'local') {
   activeUser = user || null;
+  activeAuthMode = user ? mode : 'demo';
   storageKey = user?.id ? `${USER_STORAGE_PREFIX}${user.id}` : DEMO_STORAGE_KEY;
   localRevision = 0;
   cloudInitialLoadFinished = false;
@@ -31,7 +41,7 @@ export function readLocalState() {
     const raw = localStorage.getItem(storageKey);
     return raw ? JSON.parse(raw) : null;
   } catch (error) {
-    console.warn('ArthaNote could not read local storage.', error);
+    console.warn('PriBudget could not read local storage.', error);
     return null;
   }
 }
@@ -42,14 +52,16 @@ export function saveLocalState(snapshot) {
     localStorage.setItem(storageKey, JSON.stringify(snapshot));
     return true;
   } catch (error) {
-    console.warn('ArthaNote could not save to local storage.', error);
+    console.warn('PriBudget could not save to local storage.', error);
     return false;
   }
 }
 
 export function saveState(snapshot) {
   saveLocalState(snapshot);
-  if (activeUser && supabaseClient && cloudInitialLoadFinished) scheduleCloudSave(snapshot);
+  if (activeAuthMode === 'cloud' && activeUser && supabaseClient && cloudInitialLoadFinished) {
+    scheduleCloudSave(snapshot);
+  }
 }
 
 function scheduleCloudSave(snapshot) {
@@ -66,7 +78,7 @@ async function pushCloudState(snapshot) {
     updated_at: new Date().toISOString()
   }, { onConflict: 'owner_id' });
   if (error) {
-    console.warn('ArthaNote cloud sync failed.', error.message);
+    console.warn('PriBudget cloud sync failed.', error.message);
     onCloudStatus('error', error.message);
     return;
   }
@@ -74,7 +86,7 @@ async function pushCloudState(snapshot) {
 }
 
 export async function syncCloudNow(snapshot) {
-  if (!activeUser || !supabaseClient || !navigator.onLine || !cloudInitialLoadFinished) return;
+  if (activeAuthMode !== 'cloud' || !activeUser || !supabaseClient || !navigator.onLine || !cloudInitialLoadFinished) return;
   onCloudStatus('syncing', activeUser.email || '');
   const { data, error } = await supabaseClient.from('ledger_documents')
     .select('payload, updated_at').eq('owner_id', activeUser.id).maybeSingle();
@@ -91,7 +103,7 @@ export async function syncCloudNow(snapshot) {
 
 async function loadCloudState(session, startingRevision, preferRemote = false) {
   if (!session?.user || !supabaseClient) return null;
-  useUserStorage(session.user);
+  useUserStorage(session.user, 'cloud');
   onCloudStatus('syncing', activeUser.email || '');
   if (!navigator.onLine) {
     cloudInitialLoadFinished = true;
@@ -123,19 +135,38 @@ async function createClient() {
   if (supabaseClient) return supabaseClient;
   const { createClient: createSupabaseClient } = await import('https://esm.sh/@supabase/supabase-js@2.118.0');
   supabaseClient = createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      storage: window.localStorage,
+      storageKey: SUPABASE_AUTH_STORAGE_KEY
+    }
   });
   return supabaseClient;
 }
 
-export async function initializeCloudSync({ status = () => {}, onRemoteState = () => {}, onAuthEvent = () => {}, preferRemote = false } = {}) {
+function redirectUrl(path = 'index.html?mode=private') {
+  const base = location.pathname.replace(/(?:login|index)\.html$/, '').replace(/\/?$/, '/');
+  return `${location.origin}${base}${path}`;
+}
+
+export async function initializeSession({ status = () => {}, onRemoteState = () => {}, onAuthEvent = () => {}, preferRemote = false } = {}) {
   onCloudStatus = status;
   onCloudState = onRemoteState;
+
   if (!CLOUD_CONFIGURED) {
+    const localUser = getLocalSession();
+    if (localUser) {
+      useUserStorage(localUser, 'local');
+      onCloudStatus('local-auth', localUser.email);
+      return { configured: false, authType: 'local', user: localUser, state: readLocalState() };
+    }
     useDemoStorage();
     onCloudStatus('local');
-    return { configured: false, user: null, state: null };
+    return { configured: false, authType: 'demo', user: null, state: null };
   }
+
   try {
     await createClient();
     const startingRevision = localRevision;
@@ -147,7 +178,9 @@ export async function initializeCloudSync({ status = () => {}, onRemoteState = (
         const { data: { user }, error } = await supabaseClient.auth.getUser();
         if (error) throw error;
         validUser = user;
-      } else validUser = session.user;
+      } else {
+        validUser = session.user;
+      }
     }
     if (validUser) {
       const state = await loadCloudState({ ...session, user: validUser }, startingRevision, preferRemote);
@@ -163,17 +196,69 @@ export async function initializeCloudSync({ status = () => {}, onRemoteState = (
         });
         authSubscription = data.subscription;
       }
-      return { configured: true, user: validUser, state };
+      return { configured: true, authType: 'cloud', user: validUser, state };
     }
     useDemoStorage();
     onCloudStatus(navigator.onLine ? 'signed-out' : 'offline');
-    return { configured: true, user: null, state: null };
+    return { configured: true, authType: 'demo', user: null, state: null };
   } catch (error) {
     console.warn('Supabase could not be initialized.', error);
     useDemoStorage();
     onCloudStatus('error', error.message);
-    return { configured: true, user: null, state: null, error };
+    return { configured: true, authType: 'demo', user: null, state: null, error };
   }
+}
+
+export async function getPersistentSessionUser() {
+  if (!CLOUD_CONFIGURED) return getLocalSession();
+  try {
+    const client = await createClient();
+    const { data: { session } } = await client.auth.getSession();
+    return session?.user || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function signInWithPassword(email, password) {
+  if (!CLOUD_CONFIGURED) {
+    return signInLocalAccount(email, password);
+  }
+  const client = await createClient();
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  return data.user;
+}
+
+export async function signUpWithPassword({ email, password, fullName = '', acceptedLegalAt = new Date().toISOString() }) {
+  if (!CLOUD_CONFIGURED) {
+    const user = await registerLocalAccount({ email, password, fullName, acceptedLegalAt });
+    return { user, needsEmailConfirmation: false };
+  }
+  const client = await createClient();
+  const { data, error } = await client.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { full_name: String(fullName || '').trim(), accepted_legal_at: acceptedLegalAt },
+      emailRedirectTo: redirectUrl('index.html?mode=private')
+    }
+  });
+  if (error) throw error;
+  return { user: data.user, session: data.session, needsEmailConfirmation: !data.session };
+}
+
+export async function requestPasswordReset(email) {
+  if (!CLOUD_CONFIGURED) {
+    const err = new Error('RESET_UNAVAILABLE_LOCAL');
+    err.code = 'RESET_UNAVAILABLE_LOCAL';
+    throw err;
+  }
+  const client = await createClient();
+  const { error } = await client.auth.resetPasswordForEmail(email, {
+    redirectTo: redirectUrl('login.html?tab=signin')
+  });
+  if (error) throw error;
 }
 
 export async function requestSignInLink(email) {
@@ -181,7 +266,7 @@ export async function requestSignInLink(email) {
   if (!client) throw new Error('Cloud sign-in is not configured.');
   const { error } = await client.auth.signInWithOtp({
     email,
-    options: { emailRedirectTo: `${location.origin}${location.pathname.replace(/login\.html$/, 'index.html')}?mode=private`, shouldCreateUser: false }
+    options: { emailRedirectTo: redirectUrl('index.html?mode=private'), shouldCreateUser: false }
   });
   if (error) throw error;
 }
@@ -201,18 +286,18 @@ export async function verifyEmailCode(email, token) {
   return data.user;
 }
 
-export async function signInWithPassword(email, password) {
-  const client = await createClient();
-  if (!client) throw new Error('Cloud sign-in is not configured.');
-  const { data, error } = await client.auth.signInWithPassword({ email, password });
-  if (error) throw error;
-  return data.user;
-}
-
-export async function signOutCloud() {
-  if (!supabaseClient) return;
-  const { error } = await supabaseClient.auth.signOut();
-  if (error) throw error;
+export async function signOutAccount() {
+  clearLocalSession();
+  if (supabaseClient) {
+    const { error } = await supabaseClient.auth.signOut();
+    if (error) throw error;
+  } else if (CLOUD_CONFIGURED) {
+    const client = await createClient();
+    if (client) {
+      const { error } = await client.auth.signOut();
+      if (error) throw error;
+    }
+  }
   useDemoStorage();
 }
 
@@ -222,4 +307,8 @@ export function isCloudConfigured() {
 
 export function getCloudUser() {
   return activeUser;
+}
+
+export function getAuthMode() {
+  return activeAuthMode;
 }

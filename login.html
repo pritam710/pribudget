@@ -4,8 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f4efe6" />
-    <meta name="description" content="Secure owner sign-in for the ArthaNote private household ledger." />
-    <title>ArthaNote · Private sign-in</title>
+    <meta name="description" content="Sign in, register, or recover your PriBudget personal finance account." />
+    <title>PriBudget · Sign In</title>
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -17,35 +17,132 @@
   <body class="auth-page">
     <main class="auth-layout">
       <header class="auth-topline">
-        <a class="brand" href="./index.html?mode=demo" aria-label="ArthaNote home" data-i18n-aria="appHome"><span class="brand-mark">₹</span><span><strong>ArthaNote</strong><small data-i18n="tagline">A thoughtful family ledger</small></span></a>
+        <a class="brand" href="./index.html?mode=demo" aria-label="PriBudget home" data-i18n-aria="appHome">
+          <span class="brand-mark" aria-hidden="true">₹</span>
+          <strong class="brand-name">PriBudget</strong>
+        </a>
         <div class="segmented" role="group" aria-label="Language" data-i18n-aria="languageGroupLabel">
-          <button class="segment" data-language="en">EN</button><button class="segment" data-language="hi">हिं</button><button class="segment" data-language="mr">मरा</button>
+          <button class="segment" type="button" data-language="en">EN</button>
+          <button class="segment" type="button" data-language="hi">हिं</button>
+          <button class="segment" type="button" data-language="mr">मरा</button>
         </div>
       </header>
+
+      <div id="activeSessionBanner" class="auth-session-banner" role="status" hidden>
+        <span id="activeSessionText"></span>
+        <div class="auth-session-actions">
+          <a class="button button-primary compact-action" href="./index.html?mode=private" data-i18n="authContinueApp">Open PriBudget</a>
+          <button class="button button-quiet compact-action" type="button" id="existingSignOut" data-i18n="signOut">Log Out</button>
+        </div>
+      </div>
+
       <section class="auth-card" aria-labelledby="loginTitle">
-        <p class="eyebrow" data-i18n="ownerAuthOnly">Owner sign-in</p>
-        <h1 id="loginTitle" data-i18n="loginTitle">Sign in to your private ledger</h1>
-        <p class="page-intro" data-i18n="loginIntro">Your personal household records stay in your authenticated account. Visitors can open a separate sample ledger.</p>
-        <p class="auth-note" data-i18n="authPrivateSeedNote">The first private ledger opens blank. Enter your real household figures after you sign in so they are never included in this public code.</p>
+        <p class="eyebrow" data-i18n="ownerAuthOnly">PriBudget Account</p>
+        <h1 id="loginTitle" data-i18n="loginTitle">Welcome to PriBudget</h1>
+        <p class="page-intro" data-i18n="loginIntro">Track your net worth, cashflow, EMIs, and bills cleanly across mobile and desktop.</p>
+
+        <div class="auth-tabs" role="tablist" aria-label="Account access">
+          <button class="auth-tab is-active" type="button" role="tab" id="tab-signin" aria-controls="panel-signin" aria-selected="true" data-auth-tab="signin" data-i18n="tabSignIn">Sign In</button>
+          <button class="auth-tab" type="button" role="tab" id="tab-register" aria-controls="panel-register" aria-selected="false" tabindex="-1" data-auth-tab="register" data-i18n="tabRegister">Register</button>
+          <button class="auth-tab" type="button" role="tab" id="tab-forgot" aria-controls="panel-forgot" aria-selected="false" tabindex="-1" data-auth-tab="forgot" data-i18n="tabForgot">Forgot Password</button>
+        </div>
+
         <p id="authConfigMessage" class="auth-message" role="status" aria-live="polite"></p>
-        <p id="authStatus" class="auth-status" role="status" aria-live="polite"></p>
-        <form class="auth-form" data-auth-form="password">
-          <label class="field-group"><span data-i18n="authEmail">Email address</span><input class="input" name="email" type="email" autocomplete="username" required data-i18n-placeholder="authEmail" /></label>
-          <label class="field-group"><span data-i18n="authPassword">Password</span><input class="input" name="password" type="password" autocomplete="current-password" required /></label>
-          <button class="button button-primary auth-submit" type="submit" data-i18n="authSignIn">Sign in securely</button>
-        </form>
-        <details class="auth-alternatives">
-          <summary data-i18n="authAlternatives">Other sign-in options</summary>
-          <div class="auth-alt-content">
-            <form class="auth-form" data-auth-form="link"><label class="field-group"><span data-i18n="authEmail">Email address</span><input class="input" name="email" type="email" autocomplete="email" required data-i18n-placeholder="authEmail" /></label><button class="button button-quiet" type="submit" data-i18n="authSendLink">Email me a secure sign-in link</button></form>
-            <form class="auth-form" data-auth-form="code-send"><label class="field-group"><span data-i18n="authEmail">Email address</span><input class="input" name="email" type="email" autocomplete="email" required data-i18n-placeholder="authEmail" /></label><button class="button button-quiet" type="submit" data-i18n="authSendCode">Send a one-time email code</button></form>
-            <form class="auth-form" data-auth-form="code-verify"><label class="field-group"><span data-i18n="authEmail">Email address</span><input class="input" name="email" type="email" autocomplete="email" required data-i18n-placeholder="authEmail" /></label><label class="field-group"><span data-i18n="authCode">Six-digit email code</span><input class="input" name="token" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required /></label><button class="button button-quiet" type="submit" data-i18n="authVerifyCode">Verify code</button></form>
-          </div>
-        </details>
-        <p class="auth-note" data-i18n="authMemberNotice">Family access codes are disabled. Add verified members through a server-side sharing policy before sharing private records.</p>
-        <div class="auth-demo"><button class="button button-secondary" id="demoButton" type="button" data-i18n="authDemoButton">View public portfolio demo (sample data)</button></div>
+        <p id="authStatus" class="auth-status" role="status" aria-live="polite" hidden></p>
+
+        <div id="panel-signin" class="auth-panel" role="tabpanel" aria-labelledby="tab-signin" data-auth-panel="signin">
+          <form class="auth-form" data-auth-form="signin">
+            <label class="field-group">
+              <span data-i18n="authEmail">Email address</span>
+              <input class="input" name="email" type="email" autocomplete="username" required data-i18n-placeholder="authEmail" />
+            </label>
+            <label class="field-group">
+              <span data-i18n="authPassword">Password</span>
+              <input class="input" name="password" type="password" autocomplete="current-password" required />
+            </label>
+            <div class="auth-inline-row">
+              <button class="text-button" type="button" data-switch-tab="forgot" data-i18n="forgotPasswordPrompt">Forgot your password?</button>
+              <button class="text-button" type="button" data-switch-tab="register" data-i18n="tabRegister">Register</button>
+            </div>
+            <button class="button button-primary auth-submit" type="submit" data-i18n="authSignIn">Sign In</button>
+          </form>
+
+          <details id="cloudAlternatives" class="auth-alternatives" hidden>
+            <summary data-i18n="authAlternatives">More sign-in options</summary>
+            <div class="auth-alt-content">
+              <form class="auth-form" data-auth-form="link">
+                <label class="field-group"><span data-i18n="authEmail">Email address</span><input class="input" name="email" type="email" autocomplete="email" required data-i18n-placeholder="authEmail" /></label>
+                <button class="button button-quiet" type="submit" data-i18n="authSendLink">Email a magic sign-in link</button>
+              </form>
+              <form class="auth-form" data-auth-form="code-send">
+                <label class="field-group"><span data-i18n="authEmail">Email address</span><input class="input" name="email" type="email" autocomplete="email" required data-i18n-placeholder="authEmail" /></label>
+                <button class="button button-quiet" type="submit" data-i18n="authSendCode">Send a 6-digit email code</button>
+              </form>
+              <form class="auth-form" data-auth-form="code-verify">
+                <label class="field-group"><span data-i18n="authEmail">Email address</span><input class="input" name="email" type="email" autocomplete="email" required data-i18n-placeholder="authEmail" /></label>
+                <label class="field-group"><span data-i18n="authCode">Six-digit code</span><input class="input" name="token" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required /></label>
+                <button class="button button-quiet" type="submit" data-i18n="authVerifyCode">Verify code</button>
+              </form>
+            </div>
+          </details>
+        </div>
+
+        <div id="panel-register" class="auth-panel" role="tabpanel" aria-labelledby="tab-register" data-auth-panel="register" hidden>
+          <form class="auth-form" data-auth-form="register" novalidate>
+            <label class="field-group">
+              <span data-i18n="authFullName">Full name (optional)</span>
+              <input class="input" name="fullName" type="text" autocomplete="name" maxlength="80" />
+            </label>
+            <label class="field-group">
+              <span data-i18n="authEmail">Email address</span>
+              <input class="input" name="email" type="email" autocomplete="email" required data-i18n-placeholder="authEmail" />
+            </label>
+            <label class="field-group">
+              <span data-i18n="authPassword">Password</span>
+              <input class="input" name="password" type="password" autocomplete="new-password" minlength="8" required />
+            </label>
+            <label class="field-group">
+              <span data-i18n="authConfirmPassword">Confirm password</span>
+              <input class="input" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required />
+            </label>
+            <label class="legal-consent-row">
+              <input type="checkbox" id="acceptLegal" name="acceptLegal" required />
+              <span>
+                <span data-i18n="authAgreePrefix">I agree to the </span><button type="button" class="inline-legal-link" data-legal-modal="terms" data-i18n="terms">Terms & Conditions</button><span data-i18n="authAgreeAnd"> and </span><button type="button" class="inline-legal-link" data-legal-modal="privacy" data-i18n="privacyPolicy">Privacy Policy</button>.
+              </span>
+            </label>
+            <button class="button button-primary auth-submit" type="submit" data-i18n="authCreateAccount">Create Account</button>
+            <div class="auth-inline-center">
+              <button class="text-button" type="button" data-switch-tab="signin" data-i18n="haveAccount">Already have an account? Sign in</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="panel-forgot" class="auth-panel" role="tabpanel" aria-labelledby="tab-forgot" data-auth-panel="forgot" hidden>
+          <form class="auth-form" data-auth-form="forgot">
+            <label class="field-group">
+              <span data-i18n="authEmail">Email address</span>
+              <input class="input" name="email" type="email" autocomplete="email" required data-i18n-placeholder="authEmail" />
+            </label>
+            <button class="button button-primary auth-submit" type="submit" data-i18n="authSendReset">Send Reset Link</button>
+            <div class="auth-inline-center">
+              <button class="text-button" type="button" data-switch-tab="signin" data-i18n="backToSignIn">Back to Sign In</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="auth-demo">
+          <button class="button button-secondary" id="demoButton" type="button" data-i18n="authDemoButton">Explore public demo (sample data)</button>
+        </div>
       </section>
-      <footer class="auth-footer"><a href="./index.html?mode=demo" data-i18n="authDemoButton">View public portfolio demo (sample data)</a></footer>
+
+      <footer class="auth-footer">
+        <button class="text-button" type="button" data-legal-modal="privacy" data-i18n="privacyPolicy">Privacy Policy</button>
+        <span>·</span>
+        <button class="text-button" type="button" data-legal-modal="terms" data-i18n="terms">Terms & Conditions</button>
+      </footer>
     </main>
+
+    <dialog id="legalDialog" class="app-dialog"><div id="legalDialogContent"></div></dialog>
   </body>
 </html>

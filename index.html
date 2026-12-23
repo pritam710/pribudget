@@ -4,21 +4,21 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f4efe6" />
-    <meta name="description" content="A trilingual household ledger for income, assets, loans, bills, and monthly history." />
+    <meta name="description" content="PriBudget — a clean, mobile-first personal finance ledger for income, assets, loans, bills, and monthly history." />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://YOUR-DOMAIN.example/" />
-    <meta property="og:title" content="ArthaNote · Household ledger" />
-    <meta property="og:description" content="A calm, trilingual household ledger for private planning and a public sample demo." />
-    <meta property="og:image" content="https://YOUR-DOMAIN.example/og-preview.png" />
-    <meta property="og:image:type" content="image/png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="ArthaNote household ledger" />
+    <meta property="og:title" content="PriBudget · Personal finance ledger" />
+    <meta property="og:description" content="Track net worth, monthly cashflow, EMIs, and bills cleanly across mobile and desktop." />
+    <meta property="og:image" content="https://YOUR-DOMAIN.example/og-preview.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1376" />
+    <meta property="og:image:height" content="768" />
+    <meta property="og:image:alt" content="PriBudget personal finance ledger" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="ArthaNote · Household ledger" />
-    <meta name="twitter:description" content="A calm, trilingual household ledger for private planning and a public sample demo." />
-    <meta name="twitter:image" content="https://YOUR-DOMAIN.example/og-preview.png" />
-    <title>ArthaNote · Household ledger</title>
+    <meta name="twitter:title" content="PriBudget · Personal finance ledger" />
+    <meta name="twitter:description" content="Track net worth, monthly cashflow, EMIs, and bills cleanly across mobile and desktop." />
+    <meta name="twitter:image" content="https://YOUR-DOMAIN.example/og-preview.jpg" />
+    <title>PriBudget · Personal finance ledger</title>
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
@@ -30,50 +30,83 @@
   </head>
   <body>
     <main id="authBoot" class="auth-boot" role="status" aria-live="polite" aria-busy="true">
-      <div class="skeleton-line skeleton-wide"></div><div class="skeleton-line skeleton-short"></div><div class="skeleton-block"></div>
+      <div class="skeleton-line skeleton-wide"></div>
+      <div class="skeleton-line skeleton-short"></div>
+      <div class="skeleton-block"></div>
     </main>
+
+    <section id="pinLockOverlay" class="pin-lock-overlay" role="dialog" aria-modal="true" aria-labelledby="pinUnlockTitle" hidden>
+      <div class="pin-lock-card">
+        <div class="pin-lock-brand">
+          <span class="brand-mark" aria-hidden="true">₹</span>
+          <strong>PriBudget</strong>
+        </div>
+        <h1 id="pinUnlockTitle" data-i18n="pinUnlockTitle">Enter Quick PIN</h1>
+        <p class="muted" data-i18n="pinUnlockSubtitle">Unlock PriBudget on this device to view your ledger.</p>
+        <div class="pin-dots" id="pinDots" aria-hidden="true">
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
+          <span class="pin-dot"></span>
+        </div>
+        <p id="pinUnlockError" class="pin-error" role="alert" hidden></p>
+        <div class="pin-keypad" role="group" aria-label="PIN keypad">
+          <button type="button" class="pin-key" data-pin-digit="1">1</button>
+          <button type="button" class="pin-key" data-pin-digit="2">2</button>
+          <button type="button" class="pin-key" data-pin-digit="3">3</button>
+          <button type="button" class="pin-key" data-pin-digit="4">4</button>
+          <button type="button" class="pin-key" data-pin-digit="5">5</button>
+          <button type="button" class="pin-key" data-pin-digit="6">6</button>
+          <button type="button" class="pin-key" data-pin-digit="7">7</button>
+          <button type="button" class="pin-key" data-pin-digit="8">8</button>
+          <button type="button" class="pin-key" data-pin-digit="9">9</button>
+          <button type="button" class="pin-key pin-key-muted" data-pin-action="clear">C</button>
+          <button type="button" class="pin-key" data-pin-digit="0">0</button>
+          <button type="button" class="pin-key pin-key-muted" data-pin-action="backspace" aria-label="Backspace">⌫</button>
+        </div>
+        <button type="button" class="text-button pin-forgot-btn" data-action="forgot-pin-logout" data-i18n="pinForgotLogout">Forgot PIN? Log out</button>
+      </div>
+    </section>
+
     <div class="app-frame" id="appFrame" hidden>
       <header class="app-header">
-        <div class="utility-row">
-          <div class="view-control">
-            <label for="viewerSelect" data-i18n="viewingAs">Viewing as</label>
-            <select id="viewerSelect" class="input compact-input" aria-label="Viewing as" data-i18n-aria="viewingAs"></select>
-          </div>
-          <div class="utility-actions">
-            <div class="segmented" role="group" aria-label="Language" data-i18n-aria="languageGroupLabel">
-              <button class="segment" data-language="en">EN</button>
-              <button class="segment" data-language="hi">हिं</button>
-              <button class="segment" data-language="mr">मरा</button>
-            </div>
-            <div class="theme-picker" role="group" aria-label="Color theme" data-i18n-aria="colorThemeGroupLabel">
-              <button class="theme-choice" data-theme-choice="beige" title="Warm Beige" data-i18n-title="themeWarm"><span class="theme-swatch swatch-beige"></span><span data-i18n="themeWarm">Warm Beige</span></button>
-              <button class="theme-choice" data-theme-choice="light" title="Crisp Light" data-i18n-title="themeLight"><span class="theme-swatch swatch-light"></span><span data-i18n="themeLight">Crisp Light</span></button>
-              <button class="theme-choice" data-theme-choice="dark" title="Matte Dark" data-i18n-title="themeDark"><span class="theme-swatch swatch-dark"></span><span data-i18n="themeDark">Matte Dark</span></button>
-            </div>
-            <button class="button button-quiet compact-action" id="textSizeButton" data-i18n="largerText">Aa Larger text</button>
-            <button class="button button-quiet compact-action preview-toggle" id="previewButton" data-i18n="phonePreview">Phone preview</button>
-            <button class="button button-quiet compact-action" id="lockButton" data-action="lock-vault" data-i18n="lockVault" hidden>Lock vault</button>
-          </div>
-        </div>
-        <div class="brand-row">
-          <a class="brand" href="#overview" data-page="overview" aria-label="ArthaNote home" data-i18n-aria="appHome">
-            <span class="brand-mark">₹</span>
-            <span><strong>ArthaNote</strong><small data-i18n="tagline">A thoughtful family ledger</small></span>
+        <div class="top-bar">
+          <a class="brand" href="#overview" data-page="overview" aria-label="PriBudget home" data-i18n-aria="appHome">
+            <span class="brand-mark" aria-hidden="true">₹</span>
+            <strong class="brand-name">PriBudget</strong>
           </a>
-          <button class="button button-primary" data-action="go-people"><svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2"/><path d="M3 20a6 6 0 0 1 12 0m1-5a4 4 0 0 1 5 4"/></svg> <span data-i18n="groupsPeople">Groups & people</span></button>
+
+          <div class="circle-pill">
+            <span class="circle-pill-dot" aria-hidden="true"></span>
+            <select id="viewerSelect" class="circle-pill-select" aria-label="Active profile / circle" data-i18n-aria="viewingAs"></select>
+            <svg class="circle-pill-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+
+          <button class="icon-button settings-trigger" id="settingsButton" type="button" data-page="settings" aria-label="Settings" data-i18n-aria="navSettings" title="Settings" data-i18n-title="navSettings">
+            <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.41 1.09H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
         </div>
-        <nav class="main-nav" id="mainNav" aria-label="Main navigation" data-i18n-aria="mainNavigation"></nav>
       </header>
+
+      <nav class="main-nav-wrap" aria-label="Main navigation" data-i18n-aria="mainNavigation">
+        <div class="main-nav" id="mainNav"></div>
+      </nav>
+
       <div id="viewBanner" class="view-banner hidden" role="status"></div>
       <main id="appContent" class="main-content" tabindex="-1"></main>
       <nav class="bottom-nav" id="bottomNav" aria-label="Quick navigation" data-i18n-aria="quickNavigation"></nav>
+
       <footer class="app-footer">
-        <span data-i18n="footerNote">A private household ledger, kept at your pace.</span>
-        <div><button class="text-button" data-action="legal-privacy" data-i18n="privacyPolicy">Privacy policy</button><button class="text-button" data-action="legal-terms" data-i18n="terms">Terms</button><button class="text-button" data-action="legal-cookies" data-i18n="cookies">Storage & cookies</button></div>
+        <span data-i18n="footerNote">Personal finance, kept calm and clear.</span>
+        <div>
+          <button class="text-button" type="button" data-action="legal-modal" data-legal="privacy" data-i18n="privacyPolicy">Privacy Policy</button>
+          <button class="text-button" type="button" data-action="legal-modal" data-legal="terms" data-i18n="terms">Terms & Conditions</button>
+        </div>
       </footer>
     </div>
+
     <dialog id="appDialog" class="app-dialog"><div id="dialogContent"></div></dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <noscript>ArthaNote needs JavaScript enabled to show and edit your ledger.</noscript>
+    <noscript>PriBudget needs JavaScript enabled to display and edit your ledger.</noscript>
   </body>
 </html>

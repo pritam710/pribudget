@@ -1,4 +1,4 @@
--- ArthaNote stores one private ledger document per authenticated account.
+-- PriBudget stores one private ledger document per authenticated account.
 -- Run this in the Supabase SQL editor. RLS restricts every row to its owner.
 create table if not exists public.ledger_documents (
   owner_id uuid primary key references auth.users(id) on delete cascade,

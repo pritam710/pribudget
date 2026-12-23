@@ -1,50 +1,52 @@
-# ArthaNote
+# PriBudget
 
-ArthaNote is a mobile-friendly household ledger with English, Hindi, and Marathi interfaces. The public homepage opens a generic sample ledger. Private records require an authenticated Supabase account.
+PriBudget is a clean, mobile-first personal finance and household ledger with English, Hindi, and Marathi interfaces. It works seamlessly on static hosting (including GitHub Pages) with a public sample demo and supports persistent accounts with optional Supabase cloud sync.
 
 ## Features
 
-- Six views for overview, income, assets, loans and due dates, household bills, and household groups and policies.
-- Manual rupee inputs, stepper controls, monthly return and rent calculations, and month-end snapshots.
-- Grocery checklist with offers/notes, plus a due-date tracker for one-off lending and borrowing.
-- Warm Beige, Crisp Light, Matte Dark, large text, responsive navigation, and PWA install assets.
-- Public sample data in separate local browser storage. Private ledgers are stored per authenticated account and sync to Supabase under owner-only RLS.
+- **Mobile-first overview**: Clean top summary card (Net Worth + Monthly Cashflow), single-column scannable rupee cards for Monthly Inflow, Monthly EMIs, Bills, and Net Saved, plus quick glance lists and a bottom navigation bar on mobile.
+- **Decluttered header & Settings hub**: Minimal 3-item top header (PriBudget brand, active profile/circle pill, and Settings gear). Theme switcher (Warm Beige, Crisp Light, Matte Dark), language selector (EN / HI / MR), font size toggle, Groups & Circles management, JSON backup/export, optional 4-digit Quick PIN lock, Terms & Privacy links, and Log Out all live in Settings.
+- **Full ledger views**: Overview, Income & Rent, Properties & Assets, Loans & EMIs (with short-term lending/borrowing timeline), and Home Bills & Monthly History (with grocery checklist).
+- **Persistent auth & Quick PIN**: Dedicated Sign In, Register (with Terms & Privacy agreement modals), and Forgot Password tabs. Sessions persist automatically across browser reloads and app restarts until explicit Log Out. Optional 4-digit Quick PIN lock keeps your device conveniently locked without repeated email/password logins.
+- **GitHub Pages ready**: All asset paths use relative URLs (`./src/...`, `./assets/...`, `./manifest.json`) and an offline-ready service worker cache.
 
 ## Run locally
 
 Serve this folder over HTTP so ES modules and the service worker load:
 
-```powershell
-python -m http.server 8000
+```sh
+python3 -m http.server 8000
 ```
 
-Open `http://localhost:8000`. The homepage is the public sample demo. Open `http://localhost:8000/login.html` for private owner sign-in. A private account requires Supabase configuration; no local PIN is used because a PIN in a public static app cannot protect bundled household data.
+Open `http://localhost:8000` for the public sample demo, or `http://localhost:8000/login.html` to sign in or register.
 
-## Configure private sign-in
+## Authentication & storage modes
 
-1. Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql).
-2. In Supabase Auth, disable public sign-ups and create the owner account from the dashboard. Configure the project Site URL and allowed redirects to include the deployed `index.html?mode=private` URL and `http://localhost:8000/index.html?mode=private` for local use.
-3. Configure the email template if you want numeric email codes. Magic links and password sign-in are also available.
-4. Put the project URL and browser-public anon/publishable key in [`src/js/config.js`](src/js/config.js). These values are visible to visitors; the service-role/secret key must never be used in this file.
-5. Sign in at `login.html`. A new account begins with a blank private ledger. Enter the household values after sign-in; do not add personal figures to `state.js`, HTML, SQL migrations, or other public files.
+1. **Local browser mode (default when `src/js/config.js` is blank):**
+   - Accounts and ledger data stay in separate per-account `localStorage` entries inside the current browser profile.
+   - Passwords and Quick PINs are hashed with Web Crypto PBKDF2 (never stored in plaintext). Note that browser-local mode is convenient for personal static use, does **not** encrypt ledger JSON in `localStorage`, and cannot send password-reset emails.
+2. **Cloud mode (Supabase):**
+   - Create a Supabase project and run [`supabase/schema.sql`](supabase/schema.sql).
+   - Enable email/password sign-in (and sign-ups if allowing self-registration) in Supabase Auth.
+   - Add your deployed `index.html?mode=private`, `login.html`, and local dev URLs to Supabase Auth redirect URLs.
+   - Add your Supabase project URL and public anon/publishable key to [`src/js/config.js`](src/js/config.js). Never put a `service_role` or secret key in client code.
+   - Once configured, Sign In, Register, Forgot Password emails, persistent session refresh, and owner-only RLS cloud sync work automatically.
 
-The public demo and private account use separate local storage keys. Legacy local records are not imported automatically because their owner cannot be established safely. Browser local storage is not encrypted and remains accessible to someone using the same browser profile. Sign out before leaving a shared device.
+The public demo and private accounts use separate storage keys. Always sign out on shared devices.
 
-Family access codes are not enabled. The existing group and person selectors are local view previews, not server-side sharing permissions. The database currently permits only the authenticated owner to read or change a ledger. Adding real members requires an invitation model and database policies that enforce the exact intended record-level access.
+Family/group selectors in the header pill are local view filters for organizing your ledger, not server-side multi-user sharing permissions. Row-level security in `supabase/schema.sql` restricts cloud records strictly to `auth.uid() = owner_id`.
 
 ## Deployment
 
-The repository has Vercel headers in `vercel.json` and a `_headers` file for hosts that support that format. GitHub Pages does not apply either file as response headers; use Vercel or Cloudflare Pages for the supplied CSP and security headers. Set `src/js/config.js` and Supabase Auth redirect URLs before enabling private sign-in. Replace the `YOUR-DOMAIN.example` sitemap placeholder before publishing.
+All asset references are relative (`./...`), so PriBudget deploys cleanly to GitHub Pages subpaths (such as `https://<username>.github.io/<repo>/`), Vercel, or Cloudflare Pages.
 
-The local workspace has no GitHub remote or `gh` CLI. After creating an empty public GitHub repository named `arthanote` under `pritam710`, push the local `main` branch with:
-
-```powershell
-git remote add origin https://github.com/pritam710/arthanote.git
+```sh
+git remote add origin https://github.com/<your-username>/pribudget.git
 git push -u origin main
 ```
 
-Then enable GitHub Pages in that repository's Settings if you want the public sample demo hosted there. Private sign-in can only work after the Supabase setup above. GitHub Pages does not provide the configured security response headers.
+Note that `vercel.json` and `_headers` provide strict CSP and security response headers on hosts that support them (GitHub Pages does not apply those files as response headers). Update `YOUR-DOMAIN.example` in `index.html`, `robots.txt`, and `sitemap.xml` before publishing.
 
 ## Privacy and legal text
 
-The in-app notice describes the browser storage and authenticated cloud paths and lists the operator contact details. Review the notice, retention settings, and support process before inviting anyone to use a hosted copy. The policy text is a template, not legal advice.
+The in-app Terms & Conditions, Privacy Policy, and Storage & Cookies notices describe personal-finance disclaimers, browser storage, and cloud sync. Review and update the operator contact details in [`src/js/i18n.js`](src/js/i18n.js) before inviting external users. Policy copy is provided as a template, not legal advice.

@@ -1,74 +1,262 @@
-import { isCloudConfigured, requestEmailCode, requestSignInLink, signInWithPassword, verifyEmailCode } from './db.js';
-import { setLanguage, t } from './i18n.js';
+import {
+  getPersistentSessionUser,
+  isCloudConfigured,
+  requestEmailCode,
+  requestPasswordReset,
+  requestSignInLink,
+  signInWithPassword,
+  signOutAccount,
+  signUpWithPassword,
+  verifyEmailCode
+} from './db.js';
+import { setLanguage, t, translateDom } from './i18n.js';
+import { renderLegalDialog } from './legal.js';
+import {
+  clearPinUnlocked,
+  getSavedLanguage,
+  getSavedTheme,
+  markPinUnlocked,
+  saveLanguagePreference
+} from './security.js';
 
-const status = document.getElementById('authStatus');
-const configMessage = document.getElementById('authConfigMessage');
 const configured = isCloudConfigured();
+const statusEl = document.getElementById('authStatus');
+const configMessageEl = document.getElementById('authConfigMessage');
+const activeSessionBanner = document.getElementById('activeSessionBanner');
+const legalDialog = document.getElementById('legalDialog');
+const legalDialogContent = document.getElementById('legalDialogContent');
+const cloudAlternatives = document.getElementById('cloudAlternatives');
 
-function updateLoginMetadata() {
-  document.title = `${t('appName')} · ${t('loginTitle')}`;
+let activeTab = 'signin';
+
+function applyTheme() {
+  const theme = getSavedTheme();
+  document.documentElement.dataset.theme = theme;
+  const themeColors = { beige: '#f4efe6', light: '#f5f7f8', dark: '#171a18' };
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = themeColors[theme] || themeColors.beige;
+}
+
+function updateMetadata() {
+  document.title = `${t('appName')} · ${t('tabSignIn')}`;
   const description = document.querySelector('meta[name="description"]');
   if (description) description.content = t('loginIntro');
+  configMessageEl.textContent = configured ? t('authCloudModeNote') : t('authLocalModeNote');
 }
 
-function setStatus(message, error = false) {
-  status.textContent = message;
-  status.classList.toggle('is-error', error);
+function setStatus(message, type = 'info') {
+  statusEl.textContent = message;
+  statusEl.classList.toggle('is-error', type === 'error');
+  statusEl.classList.toggle('is-success', type === 'success');
+  statusEl.hidden = !message;
 }
 
-const savedLanguage = localStorage.getItem('arthanote_language');
-setLanguage(['en', 'hi', 'mr'].includes(savedLanguage) ? savedLanguage : 'en');
-updateLoginMetadata();
-document.querySelectorAll('[data-language]').forEach(button => {
-  button.classList.toggle('is-selected', button.dataset.language === (savedLanguage || 'en'));
-  button.addEventListener('click', () => {
-    const language = button.dataset.language;
-    setLanguage(language);
-    updateLoginMetadata();
-    localStorage.setItem('arthanote_language', language);
-    document.querySelectorAll('[data-language]').forEach(item => item.classList.toggle('is-selected', item === button));
+function setActiveTab(tab) {
+  const valid = ['signin', 'register', 'forgot'].includes(tab) ? tab : 'signin';
+  activeTab = valid;
+  setStatus('');
+  document.querySelectorAll('[data-auth-tab]').forEach(button => {
+    const selected = button.dataset.authTab === valid;
+    button.classList.toggle('is-active', selected);
+    button.setAttribute('aria-selected', String(selected));
+    button.tabIndex = selected ? 0 : -1;
   });
+  document.querySelectorAll('[data-auth-panel]').forEach(panel => {
+    panel.hidden = panel.dataset.authPanel !== valid;
+  });
+}
+
+function openLegalModal(section = 'terms') {
+  legalDialogContent.innerHTML = renderLegalDialog(section);
+  if (!legalDialog.open) legalDialog.showModal();
+}
+
+function closeLegalModal() {
+  if (legalDialog.open) legalDialog.close();
+}
+
+function setBusy(busy) {
+  document.querySelectorAll('.auth-card button[type="submit"]').forEach(button => {
+    button.disabled = busy;
+  });
+}
+
+function initLanguage() {
+  const saved = getSavedLanguage();
+  setLanguage(saved);
+  updateMetadata();
+  document.querySelectorAll('[data-language]').forEach(button => {
+    button.classList.toggle('is-selected', button.dataset.language === saved);
+    button.addEventListener('click', () => {
+      const lang = button.dataset.language;
+      saveLanguagePreference(lang);
+      setLanguage(lang);
+      updateMetadata();
+      translateDom(document);
+      document.querySelectorAll('[data-language]').forEach(item => {
+        item.classList.toggle('is-selected', item === button);
+      });
+    });
+  });
+}
+
+async function checkExistingSession() {
+  const user = await getPersistentSessionUser();
+  if (!user) {
+    activeSessionBanner.hidden = true;
+    return;
+  }
+  const textEl = document.getElementById('activeSessionText');
+  if (textEl) textEl.textContent = t('authAlreadySignedIn', { email: user.email || '' });
+  activeSessionBanner.hidden = false;
+}
+
+applyTheme();
+initLanguage();
+if (cloudAlternatives) cloudAlternatives.hidden = !configured;
+
+const initialTabParam = new URLSearchParams(location.search).get('tab');
+setActiveTab(initialTabParam || 'signin');
+checkExistingSession();
+
+document.addEventListener('click', async event => {
+  const tabButton = event.target.closest('[data-auth-tab]');
+  if (tabButton) {
+    setActiveTab(tabButton.dataset.authTab);
+    return;
+  }
+  const switchLink = event.target.closest('[data-switch-tab]');
+  if (switchLink) {
+    setActiveTab(switchLink.dataset.switchTab);
+    return;
+  }
+  const modalButton = event.target.closest('[data-legal-modal]');
+  if (modalButton) {
+    event.preventDefault();
+    openLegalModal(modalButton.dataset.legalModal);
+    return;
+  }
+  if (event.target.closest('[data-action="close-dialog"]')) {
+    closeLegalModal();
+    return;
+  }
+  if (event.target.id === 'existingSignOut') {
+    const user = await getPersistentSessionUser();
+    if (user?.id) clearPinUnlocked(user.id);
+    await signOutAccount();
+    activeSessionBanner.hidden = true;
+  }
 });
 
-if (!configured) configMessage.textContent = t('authConfigNeeded');
-else configMessage.textContent = t('authOfflineNote');
-document.querySelectorAll('[data-auth-form] button').forEach(button => { button.disabled = !configured; });
+document.addEventListener('keydown', event => {
+  const currentTab = event.target.closest('[data-auth-tab]');
+  if (!currentTab) return;
+  const tabs = Array.from(document.querySelectorAll('[data-auth-tab]'));
+  const idx = tabs.indexOf(currentTab);
+  if (event.key === 'ArrowRight') {
+    const next = tabs[(idx + 1) % tabs.length];
+    setActiveTab(next.dataset.authTab);
+    next.focus();
+  } else if (event.key === 'ArrowLeft') {
+    const prev = tabs[(idx - 1 + tabs.length) % tabs.length];
+    setActiveTab(prev.dataset.authTab);
+    prev.focus();
+  }
+});
 
-document.getElementById('demoButton').addEventListener('click', () => location.replace('./index.html?mode=demo'));
+legalDialog.addEventListener('click', event => {
+  if (event.target === legalDialog) closeLegalModal();
+});
+
+document.getElementById('demoButton')?.addEventListener('click', () => {
+  location.replace('./index.html?mode=demo');
+});
 
 document.addEventListener('submit', async event => {
   const form = event.target.closest('[data-auth-form]');
   if (!form) return;
   event.preventDefault();
-  if (!form.reportValidity()) return;
+
+  const kind = form.dataset.authForm;
   const values = new FormData(form);
   const email = String(values.get('email') || '').trim();
   const password = String(values.get('password') || '');
+  const confirmPassword = String(values.get('confirmPassword') || '');
+  const fullName = String(values.get('fullName') || '').trim();
   const token = String(values.get('token') || '').trim();
-  setStatus(t('authWorking'));
-  document.querySelectorAll('[data-auth-form] button').forEach(button => { button.disabled = true; });
-  try {
-    switch (form.dataset.authForm) {
-      case 'password':
-        await signInWithPassword(email, password);
-        location.replace('./index.html?mode=private');
-        return;
-      case 'link':
-        await requestSignInLink(email);
-        setStatus(t('signInSent'));
-        break;
-      case 'code-send':
-        await requestEmailCode(email);
-        setStatus(t('signInSent'));
-        break;
-      case 'code-verify':
-        await verifyEmailCode(email, token);
-        location.replace('./index.html?mode=private');
-        return;
+
+  if (kind === 'register') {
+    const agreed = Boolean(form.querySelector('input[name="acceptLegal"]')?.checked);
+    if (!agreed) {
+      setStatus(t('authAgreeRequired'), 'error');
+      form.querySelector('input[name="acceptLegal"]')?.focus();
+      return;
     }
-  } catch {
-    setStatus(t('authFailed'), true);
+    if (!form.reportValidity()) return;
+    if (password.length < 8) {
+      setStatus(t('authPasswordMin'), 'error');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setStatus(t('authPasswordMismatch'), 'error');
+      return;
+    }
+  } else if (!form.reportValidity()) {
+    return;
+  }
+
+  setStatus(t('authWorking'));
+  setBusy(true);
+  try {
+    if (kind === 'signin') {
+      const user = await signInWithPassword(email, password);
+      if (user?.id) markPinUnlocked(user.id);
+      location.replace('./index.html?mode=private');
+      return;
+    }
+    if (kind === 'register') {
+      const result = await signUpWithPassword({
+        email,
+        password,
+        fullName,
+        acceptedLegalAt: new Date().toISOString()
+      });
+      if (result.needsEmailConfirmation) {
+        setStatus(t('authRegisterCheckEmail'), 'success');
+        form.reset();
+      } else {
+        if (result.user?.id) markPinUnlocked(result.user.id);
+        setStatus(t('authRegisterSuccess'), 'success');
+        location.replace('./index.html?mode=private');
+      }
+      return;
+    }
+    if (kind === 'forgot') {
+      await requestPasswordReset(email);
+      setStatus(t('authResetSent'), 'success');
+      return;
+    }
+    if (kind === 'link') {
+      await requestSignInLink(email);
+      setStatus(t('signInSent'), 'success');
+      return;
+    }
+    if (kind === 'code-send') {
+      await requestEmailCode(email);
+      setStatus(t('signInSent'), 'success');
+      return;
+    }
+    if (kind === 'code-verify') {
+      const user = await verifyEmailCode(email, token);
+      if (user?.id) markPinUnlocked(user.id);
+      location.replace('./index.html?mode=private');
+    }
+  } catch (error) {
+    if (error?.code === 'ACCOUNT_EXISTS') setStatus(t('authAccountExists'), 'error');
+    else if (error?.code === 'INVALID_CREDENTIALS') setStatus(t('authInvalidCredentials'), 'error');
+    else if (error?.code === 'RESET_UNAVAILABLE_LOCAL') setStatus(t('authLocalResetUnavailable'), 'error');
+    else setStatus(t('authFailed'), 'error');
   } finally {
-    document.querySelectorAll('[data-auth-form] button').forEach(button => { button.disabled = !configured; });
+    setBusy(false);
   }
 });
