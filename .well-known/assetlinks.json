@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.pribudget.twa",
+        "sha256_cert_fingerprints": ["39:2D:EC:91:07:0A:5F:A3:BC:0D:77:3B:F0:02:35:7E:E7:E6:58:7C:75:FA:CD:7A:A5:47:96:B2:CA:23:3A:2F"]
+      }
+    }]
