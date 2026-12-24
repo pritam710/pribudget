@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#1F5E3B" />
     <meta name="description" content="Sign in, register, or recover your PriBudget personal finance account." />
     <title>PriBudget · Sign In</title>
+    <link rel="manifest" href="./manifest.json" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -17,7 +18,7 @@
   <body class="auth-page">
     <main class="auth-layout">
       <header class="auth-topline">
-        <a class="brand" href="./index.html?mode=demo" aria-label="PriBudget home" data-i18n-aria="appHome">
+        <a class="brand" href="./login.html" aria-label="PriBudget home" data-i18n-aria="appHome">
           <span class="brand-mark" aria-hidden="true">₹</span>
           <strong class="brand-name">PriBudget</strong>
         </a>
@@ -149,12 +150,15 @@
           </form>
         </div>
 
-        <div class="auth-demo">
-          <button class="button button-secondary" id="demoButton" type="button" data-i18n="authDemoButton">Explore public demo (sample data)</button>
-        </div>
       </section>
 
+      <div class="auth-demo-below">
+        <a class="button button-quiet auth-demo-link" id="demoButton" href="./index.html?mode=demo" data-i18n="authDemoButton">Try Interactive Demo (Demo Person)</a>
+      </div>
+
       <footer class="auth-footer">
+        <a class="text-button" href="./download.html" data-i18n="dlInstallBtn">Install PriBudget App</a>
+        <span>·</span>
         <button class="text-button" type="button" data-legal-modal="privacy" data-i18n="privacyPolicy">Privacy Policy</button>
         <span>·</span>
         <button class="text-button" type="button" data-legal-modal="terms" data-i18n="terms">Terms & Conditions</button>

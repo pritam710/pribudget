@@ -72,7 +72,7 @@ const TONE_LABEL_KEYS = {
 };
 
 export function renderApp(context = {}) {
-  renderChrome();
+  renderChrome(context);
   const root = document.getElementById('appContent');
   if (!root) return;
   const page = state.activePage || 'overview';
@@ -89,7 +89,7 @@ export function renderApp(context = {}) {
   translateDom(root);
 }
 
-export function renderChrome() {
+export function renderChrome(context = {}) {
   const currentPage = state.activePage || 'overview';
   const pageMeta = {
     overview: ['overviewTitle', 'overviewIntro'],
@@ -179,6 +179,20 @@ export function renderChrome() {
   if (themeColorMeta) themeColorMeta.content = themeColors[state.theme] || themeColors.light;
   document.documentElement.classList.toggle('viewer-preview', state.viewerRole !== 'self');
   document.documentElement.classList.toggle('large-text', Boolean(state.largeText));
+
+  const demoBanner = document.getElementById('demoBanner');
+  if (demoBanner) {
+    if (context.mode === 'demo') {
+      demoBanner.hidden = false;
+      demoBanner.innerHTML = `<div class="demo-banner-inner">
+        <span class="demo-banner-text">${iconSvg('info')} <span>${escapeHtml(t('demoBannerText'))}</span></span>
+        <a class="button button-primary compact-action demo-banner-cta" href="./login.html#register">${escapeHtml(t('demoBannerCta'))}</a>
+      </div>`;
+    } else {
+      demoBanner.hidden = true;
+      demoBanner.innerHTML = '';
+    }
+  }
 
   const banner = document.getElementById('viewBanner');
   if (banner) {

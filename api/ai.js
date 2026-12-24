@@ -15,7 +15,8 @@ const FALLBACK_MODEL = 'gemini-2.5-flash-lite';
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 const ALLOWED_EXACT_ORIGINS = new Set([
-  'https://pritam710.github.io'
+  'https://pritam710.github.io',
+  'https://pribudget.vercel.app'
 ]);
 
 const ALLOWED_TASKS = new Set(['assistant', 'estimate_value']);
@@ -90,6 +91,7 @@ function applyCorsHeaders(req, res) {
   const host = req.headers?.host;
   res.setHeader('Vary', 'Origin');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cache-Control', 'no-store');
   if (origin && isAllowedOrigin(origin, host)) {
     res.setHeader('Access-Control-Allow-Origin', origin);

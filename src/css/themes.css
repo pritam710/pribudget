@@ -3733,6 +3733,404 @@ form[data-form="pin-change"] .field-grid {
   }
 }
 
+/* v2.0.0 Flagship: Demo Mode Banner, Login Demo CTA & Download Page */
+.demo-banner {
+  background: var(--warn-wash);
+  border-bottom: 1px solid var(--warn-border);
+  color: var(--ink);
+  font-size: 0.82rem;
+}
+.demo-banner-inner {
+  width: min(1080px, calc(100% - 32px));
+  margin-inline: auto;
+  min-height: 40px;
+  padding: 6px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.demo-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 0;
+}
+.demo-banner-text .inline-icon {
+  color: var(--warn);
+  flex: 0 0 auto;
+}
+.demo-banner-cta {
+  text-decoration: none;
+  min-height: 30px;
+  padding: 5px 12px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.auth-demo-below {
+  display: flex;
+  justify-content: center;
+  margin-top: 14px;
+}
+.auth-demo-link {
+  text-decoration: none;
+  width: min(100%, 420px);
+  justify-content: center;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+.auth-demo-link:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-wash);
+}
+
+.download-page {
+  min-height: 100vh;
+  background: var(--page);
+}
+.download-layout {
+  width: min(920px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 20px 0 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.download-topline {
+  margin-bottom: 4px;
+}
+.download-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.download-signin-link {
+  text-decoration: none;
+  min-height: 36px;
+}
+
+.download-hero-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: clamp(22px, 4vw, 40px);
+  box-shadow: var(--shadow-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  text-align: center;
+  align-items: center;
+}
+.download-hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 6px;
+  border-radius: 999px;
+  background: var(--accent-wash);
+  border: 1px solid var(--accent-border);
+}
+.download-hero-badge .eyebrow {
+  margin: 0;
+  color: var(--accent);
+}
+.download-app-icon {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 800;
+  font-size: 1rem;
+  line-height: 1;
+}
+.download-hero-card h1 {
+  max-width: 18ch;
+  margin: 0;
+  font-size: clamp(1.65rem, 4vw, 2.35rem);
+  letter-spacing: -0.03em;
+}
+.download-hero-sub {
+  max-width: 58ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+.download-primary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  margin-top: 6px;
+}
+.download-install-btn,
+.download-apk-btn {
+  text-decoration: none;
+  min-height: 48px;
+  padding: 12px 22px;
+  font-size: 0.96rem;
+  font-weight: 700;
+  gap: 8px;
+}
+.download-apk-btn {
+  background: var(--subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--ink);
+}
+.download-apk-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.download-feedback {
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--accent-wash);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.download-feedback.is-error {
+  background: var(--negative-wash);
+  border-color: var(--negative-border);
+  color: var(--negative);
+}
+.download-secondary-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.download-secondary-actions .button {
+  text-decoration: none;
+  font-size: 0.86rem;
+}
+
+.download-share-box {
+  width: 100%;
+  max-width: 580px;
+  margin-top: 8px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.download-share-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.download-share-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.download-share-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.84rem;
+  background: var(--input);
+  color: var(--ink);
+}
+.download-copy-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  gap: 6px;
+}
+.download-copy-status {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--positive);
+}
+.download-copy-status.is-error {
+  color: var(--negative);
+}
+
+.download-trust-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.download-trust-item {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink);
+  text-align: center;
+}
+.download-trust-item .inline-icon {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+
+.download-guides-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.download-guides-head {
+  text-align: center;
+}
+.download-guides-head h2 {
+  margin-bottom: 4px;
+  font-size: 1.3rem;
+}
+.download-guides-head p {
+  margin: 0;
+  font-size: 0.92rem;
+}
+.download-guides-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.download-guide-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.download-guide-card.is-recommended {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-border), var(--shadow-elevated);
+}
+.download-guide-card.is-pulsed {
+  box-shadow: var(--focus), var(--shadow-elevated);
+}
+.download-guide-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.download-guide-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-wash);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+}
+.download-rec-badge {
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.download-guide-card h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.download-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.download-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 0.86rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.download-step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  background: var(--subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.download-apk-footnote {
+  margin: 0;
+  text-align: center;
+  font-size: 0.82rem;
+}
+.download-footer {
+  margin-top: 8px;
+}
+
+@media (max-width: 780px) {
+  .download-trust-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .download-guides-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 520px) {
+  .download-layout {
+    width: calc(100% - 24px);
+    padding: 14px 0 36px;
+  }
+  .download-hero-card {
+    padding: 20px 16px;
+  }
+  .download-primary-actions,
+  .download-install-btn,
+  .download-apk-btn {
+    width: 100%;
+    justify-content: center;
+  }
+  .download-share-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .download-copy-btn {
+    justify-content: center;
+  }
+  .download-trust-strip {
+    grid-template-columns: 1fr;
+  }
+  .demo-banner-inner {
+    justify-content: center;
+    text-align: center;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;

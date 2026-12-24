@@ -1,17 +1,19 @@
 {
-  "id": "./",
+  "id": "./index.html",
   "name": "PriBudget · Personal finance",
   "short_name": "PriBudget",
-  "description": "A mobile-first, trilingual personal finance ledger with a public sample demo and persistent private account.",
-  "start_url": "./",
+  "description": "A mobile-first, trilingual personal finance ledger for income, assets, loans, bills, insurances, and monthly history.",
+  "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f5f7fa",
   "theme_color": "#1F5E3B",
   "lang": "en-IN",
   "icons": [
-    { "src": "./assets/pribudget-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "./assets/pribudget-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }

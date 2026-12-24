@@ -5,16 +5,36 @@ const PIN_UNLOCK_PREFIX = 'pribudget_pin_unlocked_v1:';
 const PREFS_THEME_KEY = 'pribudget_theme';
 const PREFS_LANG_KEY = 'pribudget_language';
 
+export const PBKDF2_ITERATIONS = 100000;
+export const PBKDF2_ALGO = 'PBKDF2-SHA256';
+export const PIN_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+
 function bytesToHex(bytes) {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
 function hexToBytes(hex) {
-  const bytes = new Uint8Array(Math.floor(hex.length / 2));
+  const clean = String(hex || '').trim();
+  const bytes = new Uint8Array(Math.floor(clean.length / 2));
   for (let i = 0; i < bytes.length; i += 1) {
-    bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
   }
   return bytes;
+}
+
+function isValidHex(value) {
+  return typeof value === 'string' && value.length > 0 && value.length % 2 === 0 && /^[0-9a-f]+$/i.test(value);
+}
+
+function constantTimeEqual(a, b) {
+  const strA = String(a || '');
+  const strB = String(b || '');
+  if (strA.length !== strB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < strA.length; i += 1) {
+    diff |= strA.charCodeAt(i) ^ strB.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 function randomHex(byteLength = 16) {
@@ -23,29 +43,64 @@ function randomHex(byteLength = 16) {
   return bytesToHex(buf);
 }
 
-export async function hashSecret(secret, saltHex = randomHex(16), iterations = 100000) {
+async function sha256Hex(value) {
   if (!globalThis.crypto?.subtle) {
     throw new Error('Secure cryptography is unavailable in this browser.');
   }
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(value)));
+  return bytesToHex(new Uint8Array(digest));
+}
+
+export async function hashSecret(secret, saltHex = randomHex(16), iterations = PBKDF2_ITERATIONS) {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error('Secure cryptography is unavailable in this browser.');
+  }
+  const safeIterations = Math.max(1000, Math.round(Number(iterations) || PBKDF2_ITERATIONS));
   const enc = new TextEncoder();
   const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(String(secret)), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', hash: 'SHA-256', salt: hexToBytes(saltHex), iterations },
+    { name: 'PBKDF2', hash: 'SHA-256', salt: hexToBytes(saltHex), iterations: safeIterations },
     keyMaterial,
     256
   );
-  return { salt: saltHex, iterations, hash: bytesToHex(new Uint8Array(bits)) };
+  return {
+    algo: PBKDF2_ALGO,
+    salt: saltHex,
+    iterations: safeIterations,
+    hash: bytesToHex(new Uint8Array(bits))
+  };
+}
+
+export function needsHashUpgrade(record) {
+  if (!record || typeof record !== 'object') return true;
+  if (record.algo !== PBKDF2_ALGO) return true;
+  if (!isValidHex(record.salt) || record.salt.length < 32) return true;
+  if (!isValidHex(record.hash) || record.hash.length !== 64) return true;
+  if ((Number(record.iterations) || 0) < PBKDF2_ITERATIONS) return true;
+  return false;
 }
 
 export async function verifySecret(secret, record) {
-  if (!record?.salt || !record?.hash) return false;
-  const computed = await hashSecret(secret, record.salt, record.iterations || 100000);
-  if (computed.hash.length !== record.hash.length) return false;
-  let diff = 0;
-  for (let i = 0; i < computed.hash.length; i += 1) {
-    diff |= computed.hash.charCodeAt(i) ^ record.hash.charCodeAt(i);
+  if (!record) return false;
+  // Legacy unsalted SHA-256 string format ("sha256:<hex>" or raw 64-char hex)
+  if (typeof record === 'string') {
+    const clean = record.startsWith('sha256:') ? record.slice(7) : record;
+    if (!isValidHex(clean) || clean.length !== 64) return false;
+    const digest = await sha256Hex(secret);
+    return constantTimeEqual(digest, clean.toLowerCase());
   }
-  return diff === 0;
+  if (typeof record !== 'object') return false;
+  if (!record.hash || !isValidHex(record.hash)) return false;
+  // Legacy SHA-256 object format without PBKDF2 salt
+  if (!record.salt) {
+    if (record.hash.length !== 64) return false;
+    const digest = await sha256Hex(secret);
+    return constantTimeEqual(digest, record.hash.toLowerCase());
+  }
+  if (!isValidHex(record.salt)) return false;
+  const iterations = Math.max(1000, Math.round(Number(record.iterations) || PBKDF2_ITERATIONS));
+  const computed = await hashSecret(secret, record.salt, iterations);
+  return constantTimeEqual(computed.hash, record.hash.toLowerCase());
 }
 
 export function getSavedTheme() {
@@ -120,11 +175,16 @@ export async function registerLocalAccount({ email, password, fullName = '', acc
 export async function signInLocalAccount(email, password) {
   const normalizedEmail = String(email || '').trim().toLowerCase();
   const accounts = readLocalAccounts();
-  const found = accounts.find(acc => acc.email === normalizedEmail);
+  const foundIdx = accounts.findIndex(acc => acc.email === normalizedEmail);
+  const found = foundIdx >= 0 ? accounts[foundIdx] : null;
   if (!found || !(await verifySecret(password, found.passwordHash))) {
     const err = new Error('INVALID_CREDENTIALS');
     err.code = 'INVALID_CREDENTIALS';
     throw err;
+  }
+  if (needsHashUpgrade(found.passwordHash)) {
+    accounts[foundIdx] = { ...found, passwordHash: await hashSecret(password) };
+    writeLocalAccounts(accounts);
   }
   const user = { id: found.id, email: found.email, fullName: found.fullName || '', createdAt: found.createdAt };
   localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(user));
@@ -138,8 +198,10 @@ export function isValidPin(pin) {
 export function getPinConfig(scope = 'demo') {
   try {
     const raw = localStorage.getItem(`${PIN_PREFIX}${scope}`);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed?.hash && parsed?.salt ? parsed : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (typeof parsed === 'string' && parsed.length >= 64) return parsed;
+    return parsed?.hash ? parsed : null;
   } catch {
     return null;
   }
@@ -150,6 +212,7 @@ export function hasPinEnabled(scope = 'demo') {
 }
 
 const PIN_ATTEMPTS_PREFIX = 'pribudget_pin_attempts_v1:';
+const PIN_LAST_ACTIVE_PREFIX = 'pribudget_pin_active_v1:';
 const MAX_PIN_ATTEMPTS = 5;
 const PIN_LOCKOUT_MS = 30 * 1000;
 
@@ -215,12 +278,44 @@ export async function verifyPinForScope(scope, pin) {
   if (!record) return true;
   const ok = await verifySecret(pin, record);
   if (ok) {
+    if (needsHashUpgrade(record)) {
+      try {
+        const upgraded = await hashSecret(pin);
+        localStorage.setItem(`${PIN_PREFIX}${scope}`, JSON.stringify({ ...upgraded, updatedAt: new Date().toISOString() }));
+      } catch {
+        // Ignore storage quota issues during transparent upgrade.
+      }
+    }
     clearPinFailures(scope);
     markPinUnlocked(scope);
   } else {
     recordPinFailure(scope);
   }
   return ok;
+}
+
+export function recordPinActivity(scope = 'demo', timestamp = Date.now()) {
+  try {
+    sessionStorage.setItem(`${PIN_LAST_ACTIVE_PREFIX}${scope}`, String(timestamp));
+  } catch {
+    // Ignore storage quota issues.
+  }
+}
+
+export function getPinLastActive(scope = 'demo') {
+  try {
+    const val = Number(sessionStorage.getItem(`${PIN_LAST_ACTIVE_PREFIX}${scope}`));
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function shouldAutoLockPin(scope = 'demo', now = Date.now()) {
+  if (!hasPinEnabled(scope) || !isPinUnlocked(scope)) return false;
+  const lastActive = getPinLastActive(scope);
+  if (!lastActive) return false;
+  return (now - lastActive) >= PIN_IDLE_TIMEOUT_MS;
 }
 
 export function isPinUnlocked(scope = 'demo') {
@@ -234,6 +329,7 @@ export function isPinUnlocked(scope = 'demo') {
 export function markPinUnlocked(scope = 'demo') {
   try {
     sessionStorage.setItem(`${PIN_UNLOCK_PREFIX}${scope}`, '1');
+    recordPinActivity(scope);
   } catch {
     // Ignore storage quota issues.
   }
@@ -242,6 +338,7 @@ export function markPinUnlocked(scope = 'demo') {
 export function clearPinUnlocked(scope = 'demo') {
   try {
     sessionStorage.removeItem(`${PIN_UNLOCK_PREFIX}${scope}`);
+    sessionStorage.removeItem(`${PIN_LAST_ACTIVE_PREFIX}${scope}`);
   } catch {
     // Ignore storage quota issues.
   }

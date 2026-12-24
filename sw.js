@@ -1,8 +1,9 @@
-const CACHE_NAME = 'pribudget-shell-v8';
+const CACHE_NAME = 'pribudget-shell-v9';
 const APP_SHELL = [
   './',
   './index.html',
   './login.html',
+  './download.html',
   './404.html',
   './manifest.json',
   './favicon.svg',
@@ -18,6 +19,7 @@ const APP_SHELL = [
   './src/js/access.js',
   './src/js/config.js',
   './src/js/db.js',
+  './src/js/download.js',
   './src/js/finance.js',
   './src/js/i18n.js',
   './src/js/legal.js',
@@ -55,8 +57,9 @@ self.addEventListener('message', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
   const url = new URL(request.url);
-  // API routes are strictly Network-Only and must never be served from or written to cache.
+  // API routes and Digital Asset Links (/.well-known/) must never be served from or written to cache.
   if (url.pathname.startsWith('/api/') || url.pathname.includes('/api/')) return;
+  if (url.pathname.startsWith('/.well-known/') || url.pathname.includes('/.well-known/')) return;
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   event.respondWith(
     caches.match(request).then(cached => cached || fetch(request).then(response => {

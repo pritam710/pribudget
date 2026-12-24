@@ -115,9 +115,21 @@ applyTheme();
 initLanguage();
 if (cloudAlternatives) cloudAlternatives.hidden = !configured;
 
-const initialTabParam = new URLSearchParams(location.search).get('tab');
-setActiveTab(initialTabParam || 'signin');
+function resolveInitialTab() {
+  const hashTab = location.hash.replace(/^#/, '').trim().toLowerCase();
+  if (['signin', 'register', 'forgot'].includes(hashTab)) return hashTab;
+  const queryTab = (new URLSearchParams(location.search).get('tab') || '').trim().toLowerCase();
+  if (['signin', 'register', 'forgot'].includes(queryTab)) return queryTab;
+  return 'signin';
+}
+
+setActiveTab(resolveInitialTab());
 checkExistingSession();
+
+window.addEventListener('hashchange', () => {
+  const hashTab = location.hash.replace(/^#/, '').trim().toLowerCase();
+  if (['signin', 'register', 'forgot'].includes(hashTab)) setActiveTab(hashTab);
+});
 
 document.addEventListener('click', async event => {
   const tabButton = event.target.closest('[data-auth-tab]');
@@ -181,10 +193,6 @@ document.addEventListener('keydown', event => {
 
 legalDialog.addEventListener('click', event => {
   if (event.target === legalDialog) closeLegalModal();
-});
-
-document.getElementById('demoButton')?.addEventListener('click', () => {
-  location.replace('./index.html?mode=demo');
 });
 
 document.addEventListener('submit', async event => {

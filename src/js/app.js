@@ -85,10 +85,12 @@ import {
   isPinUnlocked,
   isValidPin,
   markOnboardingSeen,
+  recordPinActivity,
   removePinForScope,
   saveLanguagePreference,
   saveThemePreference,
   setPinForScope,
+  shouldAutoLockPin,
   verifyBiometricForScope,
   verifyPinForScope
 } from './security.js';
@@ -391,11 +393,13 @@ function activateApp(mode, authType = 'demo') {
   initHistoryState();
   document.getElementById('authBoot').hidden = true;
   const scope = getPinScope();
-  if (hasPinEnabled(scope) && !isPinUnlocked(scope)) {
+  if (hasPinEnabled(scope) && (!isPinUnlocked(scope) || shouldAutoLockPin(scope))) {
+    clearPinUnlocked(scope);
     refresh();
     showPinLock();
     return;
   }
+  if (hasPinEnabled(scope)) recordPinActivity(scope);
   hidePinLock();
   refresh();
   maybeOpenFirstTimeGuide();
@@ -786,6 +790,8 @@ function renderBillDialog(existing = null) {
       <label class="field-group"><span>${escapeHtml(t('icon'))}</span><select class="input" name="icon">
         <option value="basket" ${iconVal === 'basket' ? 'selected' : ''}>${escapeHtml(t('branchGroceries'))}</option>
         <option value="bolt" ${iconVal === 'bolt' ? 'selected' : ''}>${escapeHtml(t('branchElectricity'))}</option>
+        <option value="droplet" ${iconVal === 'droplet' ? 'selected' : ''}>${escapeHtml(t('branchWater'))}</option>
+        <option value="wifi" ${iconVal === 'wifi' ? 'selected' : ''}>${escapeHtml(t('branchWifi'))}</option>
         <option value="flame" ${iconVal === 'flame' ? 'selected' : ''}>${escapeHtml(t('branchGas'))}</option>
         <option value="vehicle" ${iconVal === 'vehicle' ? 'selected' : ''}>${escapeHtml(t('branchFuel'))}</option>
         <option value="medical" ${iconVal === 'medical' ? 'selected' : ''}>${escapeHtml(t('branchMedical'))}</option>
@@ -1896,10 +1902,10 @@ function handleAction(action, target) {
   if (action === 'ai-cancel') return cancelAiProposal(Number(target.dataset.index));
   if (action === 'ai-sample-sms') {
     const sample = [
-      'Dear Customer, A/C XX4321 debited by Rs. 1,450.00 on 22-12-26 at DMart Groceries via UPI. Ref 435190.',
-      'HDFC Bank: Rs. 13,727.00 debited from A/c XX8810 towards Example National Bank Home Loan EMI on 05-12-26.',
-      'ICICI Bank: Your electricity bill of INR 1,920.00 paid to MSEDCL Power on 18-12-26.',
-      'SBI Alert: Your A/C XX4321 is credited with Rs. 55,000.00 on 01-12-26 Info: Monthly Salary.'
+      'Dear Customer, A/C XX4321 debited by Rs. 1,450.00 on 22-12-26 at Sample Groceries via UPI. Ref 435190.',
+      'Sample Bank: Rs. 13,727.00 debited from A/c XX8810 towards Sample Home Loan EMI on 05-12-26.',
+      'Sample Bank: Your electricity bill of INR 1,920.00 paid to Sample Power Utility on 18-12-26.',
+      'Sample Bank Alert: Your A/C XX4321 is credited with Rs. 55,000.00 on 01-12-26 Info: Monthly Salary.'
     ].join('\n\n');
     aiState.smsDraft = sample;
     const smsEl = document.getElementById('aiSmsInput');
@@ -2996,31 +3002,63 @@ window.addEventListener('appinstalled', () => {
   refresh();
 });
 
+let lastActivityWriteAt = 0;
+
+function checkIdleAutoLock() {
+  if (!pinOverlay.hidden) return false;
+  const scope = getPinScope();
+  if (shouldAutoLockPin(scope)) {
+    clearPinUnlocked(scope);
+    showPinLock();
+    return true;
+  }
+  return false;
+}
+
+function noteUserActivity() {
+  if (!pinOverlay.hidden) return;
+  const scope = getPinScope();
+  if (!hasPinEnabled(scope) || !isPinUnlocked(scope)) return;
+  const now = Date.now();
+  if (now - lastActivityWriteAt < 5000) return;
+  lastActivityWriteAt = now;
+  recordPinActivity(scope, now);
+}
+
+['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach(evtName => {
+  window.addEventListener(evtName, noteUserActivity, { passive: true, capture: true });
+});
+
 window.addEventListener('online', () => { if (cloud.authType === 'cloud') syncCloudNow(stateSnapshot()); });
 window.addEventListener('offline', () => { if (cloud.configured) onCloudStatus('offline'); });
-window.addEventListener('focus', () => { if (cloud.authType === 'cloud') syncCloudNow(stateSnapshot()); });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && cloud.authType === 'cloud') syncCloudNow(stateSnapshot()); });
-setInterval(() => { if (document.visibilityState === 'visible' && cloud.authType === 'cloud') syncCloudNow(stateSnapshot()); }, 60_000);
+window.addEventListener('focus', () => {
+  checkIdleAutoLock();
+  if (cloud.authType === 'cloud') syncCloudNow(stateSnapshot());
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    checkIdleAutoLock();
+    if (cloud.authType === 'cloud') syncCloudNow(stateSnapshot());
+  }
+});
+setInterval(() => {
+  if (document.visibilityState === 'visible') {
+    checkIdleAutoLock();
+    if (cloud.authType === 'cloud') syncCloudNow(stateSnapshot());
+  }
+}, 15_000);
 
 async function bootApp() {
   const params = new URLSearchParams(location.search);
   const requestedMode = params.get('mode');
 
   if (requestedMode === 'demo') {
-    hydrateState(readLocalState());
+    const savedDemo = readLocalState();
+    const isLegacyDemo = savedDemo?.profile?.fullName === 'Aarav Mehta';
+    hydrateState(isLegacyDemo || !savedDemo ? structuredClone(DEFAULT_STATE) : savedDemo);
     validateHydratedState();
     activateApp('demo', 'demo');
     return;
-  }
-
-  if (requestedMode !== 'private') {
-    const existing = await getPersistentSessionUser();
-    if (!existing) {
-      hydrateState(readLocalState());
-      validateHydratedState();
-      activateApp('demo', 'demo');
-      return;
-    }
   }
 
   const result = await initializeSession({

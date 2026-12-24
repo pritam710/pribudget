@@ -15,7 +15,8 @@ const POLICY_SECTIONS = {
     ['legalTerms1Title', 'legalTerms1'],
     ['legalTerms2Title', 'legalTerms2'],
     ['legalTerms3Title', 'legalTerms3'],
-    ['legalTerms4Title', 'legalTerms4']
+    ['legalTerms4Title', 'legalTerms4'],
+    ['legalTerms5Title', 'legalTerms5']
   ],
   cookies: [
     ['legalCookies1Title', 'legalCookies1'],

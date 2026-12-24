@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1F5E3B" />
+    <meta name="description" content="Download and install PriBudget on Android, iPhone, or desktop. 100% on-device storage, biometric lock, zero ads, and open source." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://pribudget.vercel.app/download.html" />
+    <meta property="og:title" content="Download &amp; Install PriBudget" />
+    <meta property="og:description" content="Fast, private, offline-ready personal finance ledger for families. Install in one tap or grab the latest Android APK." />
+    <meta property="og:image" content="https://pribudget.vercel.app/og-preview.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Download &amp; Install PriBudget" />
+    <meta name="twitter:description" content="Install PriBudget on Android, iPhone, or desktop. Zero ads, zero tracking, 100% open source." />
+    <meta name="twitter:image" content="https://pribudget.vercel.app/og-preview.jpg" />
+    <title>PriBudget · Download &amp; Install</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./src/css/themes.css" />
+    <script type="module" src="./src/js/download.js"></script>
+  </head>
+  <body class="download-page">
+    <main class="download-layout">
+      <header class="auth-topline download-topline">
+        <a class="brand" href="./login.html" aria-label="PriBudget home" data-i18n-aria="appHome">
+          <span class="brand-mark" aria-hidden="true">₹</span>
+          <strong class="brand-name">PriBudget</strong>
+        </a>
+        <div class="download-header-controls">
+          <div class="segmented" role="group" aria-label="Language" data-i18n-aria="languageGroupLabel">
+            <button class="segment" type="button" data-language="en">EN</button>
+            <button class="segment" type="button" data-language="hi">हिं</button>
+            <button class="segment" type="button" data-language="mr">मरा</button>
+          </div>
+          <a class="button button-quiet compact-action download-signin-link" href="./login.html" data-i18n="dlBackHome">Sign In</a>
+        </div>
+      </header>
+
+      <section class="download-hero-card" aria-labelledby="downloadHeroTitle">
+        <div class="download-hero-badge">
+          <span class="download-app-icon" aria-hidden="true">₹</span>
+          <p class="eyebrow" data-i18n="dlEyebrow">PriBudget App · v2.0.0</p>
+        </div>
+        <h1 id="downloadHeroTitle" data-i18n="dlHeroTitle">Install PriBudget on your phone or desktop</h1>
+        <p class="download-hero-sub" data-i18n="dlHeroSubtitle">A fast, private, offline-ready personal finance ledger for families. Zero ads, zero tracking, and 100% open source.</p>
+
+        <div class="download-primary-actions">
+          <button class="button button-primary download-install-btn" id="installAppBtn" type="button">
+            <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            <span id="installAppBtnLabel" data-i18n="dlInstallBtn">Install PriBudget App</span>
+          </button>
+          <a class="button button-secondary download-apk-btn" href="https://github.com/pritam710/pribudget/releases/latest" target="_blank" rel="noopener noreferrer">
+            <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01"/></svg>
+            <span data-i18n="dlApkBtn">Download Android APK</span>
+          </a>
+        </div>
+
+        <p id="installFeedback" class="download-feedback" role="status" aria-live="polite" hidden></p>
+
+        <div class="download-secondary-actions">
+          <a class="button button-quiet" href="./login.html" data-i18n="dlOpenWebBtn">Open Web App</a>
+          <a class="button button-quiet" href="./index.html?mode=demo" data-i18n="dlTryDemoBtn">Try Demo</a>
+          <a class="button button-quiet" href="https://github.com/pritam710/pribudget/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="dlReleasesBtn">GitHub Releases (Latest Version)</a>
+        </div>
+
+        <div class="download-share-box">
+          <label for="shareLinkInput" class="download-share-label" data-i18n="dlShareNote">Forward this link to family on WhatsApp so they can install PriBudget in seconds:</label>
+          <div class="download-share-row">
+            <input id="shareLinkInput" class="input download-share-input" type="text" readonly value="https://pribudget.vercel.app/download.html" aria-label="PriBudget download link" />
+            <button id="copyShareLinkBtn" class="button button-primary compact-action download-copy-btn" type="button">
+              <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span data-i18n="dlCopyLinkBtn">Copy Share Link</span>
+            </button>
+          </div>
+          <p id="copyLinkStatus" class="download-copy-status" role="status" aria-live="polite" hidden></p>
+        </div>
+      </section>
+
+      <section class="download-trust-strip" aria-label="Privacy and security highlights">
+        <div class="download-trust-item">
+          <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          <span data-i18n="dlHighlightStorage">100% On-Device Storage</span>
+        </div>
+        <div class="download-trust-item">
+          <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>
+          <span data-i18n="dlHighlightLock">Fingerprint / Face ID Lock</span>
+        </div>
+        <div class="download-trust-item">
+          <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span data-i18n="dlHighlightNoAds">Zero Ads</span>
+        </div>
+        <div class="download-trust-item">
+          <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
+          <span data-i18n="dlHighlightOpen">Open Source</span>
+        </div>
+      </section>
+
+      <section class="download-guides-section" id="installGuides" aria-labelledby="guidesHeading">
+        <div class="download-guides-head">
+          <h2 id="guidesHeading" data-i18n="dlGuidesHeading">How to install on any device</h2>
+          <p class="muted" data-i18n="dlGuidesLead">Works directly from your browser — no app store bloat needed.</p>
+        </div>
+
+        <div class="download-guides-grid">
+          <article class="card download-guide-card" data-platform-card="android">
+            <div class="download-guide-top">
+              <span class="download-guide-icon" aria-hidden="true">
+                <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01"/></svg>
+              </span>
+              <span class="download-rec-badge" data-platform-badge="android" hidden data-i18n="dlDetectedBadge">Recommended for your device</span>
+            </div>
+            <h3 data-i18n="dlAndroidTitle">Android (Chrome / Brave)</h3>
+            <ol class="download-steps">
+              <li><span class="download-step-num" aria-hidden="true">1</span><span data-i18n="dlAndroidStep1">Tap the menu icon (⋮) in the top-right corner of Chrome or Brave.</span></li>
+              <li><span class="download-step-num" aria-hidden="true">2</span><span data-i18n="dlAndroidStep2">Tap “Install app” or “Add to Home screen” to launch it like a native app.</span></li>
+            </ol>
+          </article>
+
+          <article class="card download-guide-card" data-platform-card="ios">
+            <div class="download-guide-top">
+              <span class="download-guide-icon" aria-hidden="true">
+                <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0-12L8 7m4-4 4 4"/><path d="M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>
+              </span>
+              <span class="download-rec-badge" data-platform-badge="ios" hidden data-i18n="dlDetectedBadge">Recommended for your device</span>
+            </div>
+            <h3 data-i18n="dlIosTitle">iPhone &amp; iPad (Safari)</h3>
+            <ol class="download-steps">
+              <li><span class="download-step-num" aria-hidden="true">1</span><span data-i18n="dlIosStep1">Tap the Share button (□↑) at the bottom of Safari.</span></li>
+              <li><span class="download-step-num" aria-hidden="true">2</span><span data-i18n="dlIosStep2">Scroll down and tap “Add to Home Screen”, then tap “Add”.</span></li>
+            </ol>
+          </article>
+
+          <article class="card download-guide-card" data-platform-card="desktop">
+            <div class="download-guide-top">
+              <span class="download-guide-icon" aria-hidden="true">
+                <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              </span>
+              <span class="download-rec-badge" data-platform-badge="desktop" hidden data-i18n="dlDetectedBadge">Recommended for your device</span>
+            </div>
+            <h3 data-i18n="dlDesktopTitle">Desktop (Chrome / Edge / Brave)</h3>
+            <ol class="download-steps">
+              <li><span class="download-step-num" aria-hidden="true">1</span><span data-i18n="dlDesktopStep1">Click the install icon (⊕) inside the browser address bar.</span></li>
+              <li><span class="download-step-num" aria-hidden="true">2</span><span data-i18n="dlDesktopStep2">Click “Install” to add PriBudget to your desktop and dock.</span></li>
+            </ol>
+          </article>
+        </div>
+
+        <p class="muted download-apk-footnote" data-i18n="dlApkNote">Prefer an APK installer? Download the latest release build from GitHub Releases.</p>
+      </section>
+
+      <footer class="auth-footer download-footer">
+        <a class="text-button" href="./login.html" data-i18n="dlOpenWebBtn">Open Web App</a>
+        <span>·</span>
+        <a class="text-button" href="https://github.com/pritam710/pribudget" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <span>·</span>
+        <button class="text-button" type="button" data-legal-modal="privacy" data-i18n="privacyPolicy">Privacy Policy</button>
+        <span>·</span>
+        <button class="text-button" type="button" data-legal-modal="terms" data-i18n="terms">Terms &amp; Conditions</button>
+      </footer>
+    </main>
+
+    <dialog id="legalDialog" class="app-dialog"><div id="legalDialogContent"></div></dialog>
+  </body>
+</html>

@@ -119,13 +119,13 @@ export function buildDefaultState() {
     largeText: false,
     reminderDismissedMonth: '',
     profile: {
-      fullName: 'Aarav Mehta',
-      occupation: 'Financial Planner',
-      organization: 'PriBudget Demo',
-      city: 'Pune, India',
+      fullName: 'Demo Person',
+      occupation: 'Sample Occupation',
+      organization: 'Demo Workspace',
+      city: 'Sample City',
       financialGoal: 'wealth_building',
       savingsTargetPercent: 25,
-      avatarInitials: 'AM',
+      avatarInitials: 'DP',
       avatarColor: 'forest'
     },
     groups: [
@@ -140,17 +140,17 @@ export function buildDefaultState() {
       { id: 'mem_office', name: 'Colleague', nameKey: 'seedOfficePartner', icon: 'person', groupIds: ['grp_office'] }
     ],
     incomes: [
-      { id: 1, name: 'Example lending', nameKey: 'seedLending', type: 'lending', principal: 125000, monthlyAmount: 4500, baseRent: 0, tenantLightBill: 0, notes: '', isStarter: false, sharedWith: share([], ['mem_m1']) },
-      { id: 2, name: 'Example rental', nameKey: 'seedRental', type: 'rental', principal: 0, monthlyAmount: 10700, baseRent: 9500, tenantLightBill: 1200, notes: '', isStarter: false, sharedWith: share(family, ['mem_m1', 'mem_m2']) },
-      { id: 3, name: 'Example monthly income', nameKey: 'seedSalary', type: 'direct', principal: 0, monthlyAmount: 55000, baseRent: 0, tenantLightBill: 0, notes: '', isStarter: false, sharedWith: share(['grp_family', 'grp_office']) },
-      { id: 4, name: 'Example project income', nameKey: 'seedProjectIncome', type: 'direct', principal: 0, monthlyAmount: 3000, baseRent: 0, tenantLightBill: 0, notes: '', isStarter: false, sharedWith: share(['grp_friends'], ['mem_friend']) }
+      { id: 1, name: 'Sample Lending', nameKey: 'seedLending', type: 'lending', principal: 125000, monthlyAmount: 4500, baseRent: 0, tenantLightBill: 0, notes: '', isStarter: false, sharedWith: share([], ['mem_m1']) },
+      { id: 2, name: 'Sample Rental', nameKey: 'seedRental', type: 'rental', principal: 0, monthlyAmount: 10700, baseRent: 9500, tenantLightBill: 1200, notes: '', isStarter: false, sharedWith: share(family, ['mem_m1', 'mem_m2']) },
+      { id: 3, name: 'Sample Monthly Salary', nameKey: 'seedSalary', type: 'direct', principal: 0, monthlyAmount: 55000, baseRent: 0, tenantLightBill: 0, notes: '', isStarter: false, sharedWith: share(['grp_family', 'grp_office']) },
+      { id: 4, name: 'Sample Side Income', nameKey: 'seedProjectIncome', type: 'direct', principal: 0, monthlyAmount: 3000, baseRent: 0, tenantLightBill: 0, notes: '', isStarter: false, sharedWith: share(['grp_friends'], ['mem_friend']) }
     ],
     properties: [
       {
         id: 501,
         assetType: 'real_estate',
         propertySubtype: 'flat',
-        locality: 'Baner, Pune',
+        locality: 'Sample Area',
         areaSqft: 980,
         purchaseYear: 2019,
         purchasePrice: 2000000,
@@ -158,7 +158,7 @@ export function buildDefaultState() {
         manualValueOverride: null,
         linkedLoanId: null,
         icon: 'building',
-        name: 'Example rental property',
+        name: 'Sample Rental Property',
         nameKey: 'seedRentedProperty',
         value: 3211563,
         note: 'Sample monthly rent plus tenant utility bill',
@@ -170,7 +170,7 @@ export function buildDefaultState() {
         id: 502,
         assetType: 'real_estate',
         propertySubtype: 'house',
-        locality: 'Kothrud, Pune',
+        locality: 'Sample Locality',
         areaSqft: 1650,
         purchaseYear: 2018,
         purchasePrice: 2800000,
@@ -178,7 +178,7 @@ export function buildDefaultState() {
         manualValueOverride: null,
         linkedLoanId: 101,
         icon: 'home',
-        name: 'Example home',
+        name: 'Sample Home',
         nameKey: 'seedFamilyHome',
         value: 4810921,
         note: 'Sample primary residence',
@@ -190,12 +190,12 @@ export function buildDefaultState() {
         id: 507,
         assetType: 'vehicle',
         vehicleType: 'car',
-        modelName: 'Hyundai Creta SX',
+        modelName: 'Sample Car Model',
         purchaseYear: 2023,
         purchasePrice: 1450000,
         manualValueOverride: null,
         icon: 'vehicle',
-        name: 'Family Car',
+        name: 'Sample Vehicle',
         nameKey: 'seedVehicleAsset',
         value: 963090,
         note: 'Sample depreciating vehicle asset',
@@ -203,18 +203,18 @@ export function buildDefaultState() {
         isStarter: false,
         sharedWith: share(family)
       },
-      { id: 503, assetType: 'fd_rd', icon: 'bank', name: 'Bank Fixed Deposit', nameKey: 'seedFdAsset', value: 450000, note: 'Sample 7.1% p.a. term deposit', noteKey: 'seedFdNote', isStarter: false, sharedWith: share(family) },
-      { id: 504, assetType: 'equity', icon: 'chart', name: 'Index Mutual Funds', nameKey: 'seedEquityAsset', value: 380000, note: 'Sample diversified equity portfolio', noteKey: 'seedEquityNote', isStarter: false, sharedWith: share(family) },
-      { id: 505, assetType: 'gold', icon: 'gold', name: 'Gold Reserve', nameKey: 'seedGoldAsset', value: 220000, note: 'Sample sovereign gold & bullion', noteKey: 'seedGoldNote', isStarter: false, sharedWith: share(family) },
-      { id: 506, assetType: 'cash_bank', icon: 'wallet', name: 'Savings Account', nameKey: 'seedCashAsset', value: 125000, note: 'Sample emergency liquid balance', noteKey: 'seedCashNote', isStarter: false, sharedWith: share(family) }
+      { id: 503, assetType: 'fd_rd', icon: 'bank', name: 'Sample Fixed Deposit', nameKey: 'seedFdAsset', value: 450000, note: 'Sample 7.1% p.a. term deposit', noteKey: 'seedFdNote', isStarter: false, sharedWith: share(family) },
+      { id: 504, assetType: 'equity', icon: 'chart', name: 'Sample Mutual Funds', nameKey: 'seedEquityAsset', value: 380000, note: 'Sample diversified equity portfolio', noteKey: 'seedEquityNote', isStarter: false, sharedWith: share(family) },
+      { id: 505, assetType: 'gold', icon: 'gold', name: 'Sample Gold Reserve', nameKey: 'seedGoldAsset', value: 220000, note: 'Sample sovereign gold & bullion', noteKey: 'seedGoldNote', isStarter: false, sharedWith: share(family) },
+      { id: 506, assetType: 'cash_bank', icon: 'wallet', name: 'Sample Savings Account', nameKey: 'seedCashAsset', value: 125000, note: 'Sample emergency liquid balance', noteKey: 'seedCashNote', isStarter: false, sharedWith: share(family) }
     ],
     loans: [
       {
         id: 101,
         icon: 'home',
-        title: 'Home Loan',
+        title: 'Sample Home Loan',
         nameKey: 'seedHouseLoan',
-        lender: 'Example National Bank',
+        lender: 'Sample Bank',
         loanType: 'reducing',
         originalPrincipal: 1100000,
         outstandingBalance: 780000,
@@ -226,7 +226,7 @@ export function buildDefaultState() {
         monthlyEmi: 13727,
         startDate: '2023-06-01',
         compounding: 'monthly',
-        notes: 'Floating repo-linked housing loan',
+        notes: 'Sample floating-rate housing loan',
         open: false,
         isStarter: false,
         sharedWith: share(family, ['mem_m1'])
@@ -234,9 +234,9 @@ export function buildDefaultState() {
       {
         id: 102,
         icon: 'hand',
-        title: 'Working Credit Line',
+        title: 'Sample Credit Line',
         nameKey: 'seedCreditLineLoan',
-        lender: 'Example Co-op Bank',
+        lender: 'Sample Co-op Bank',
         loanType: 'interest_only',
         originalPrincipal: 200000,
         outstandingBalance: 200000,
@@ -248,7 +248,7 @@ export function buildDefaultState() {
         monthlyEmi: 1750,
         startDate: '2025-12-01',
         compounding: 'monthly',
-        notes: 'Interest-only monthly service; bullet principal at maturity',
+        notes: 'Sample interest-only monthly service',
         open: false,
         isStarter: false,
         sharedWith: share([], ['mem_m1'])
@@ -256,9 +256,9 @@ export function buildDefaultState() {
       {
         id: 103,
         icon: 'device',
-        title: 'Laptop / Gadget EMI',
+        title: 'Sample Gadget EMI',
         nameKey: 'seedGadgetLoan',
-        lender: 'Example FinCorp',
+        lender: 'Sample Finance',
         loanType: 'flat',
         originalPrincipal: 48000,
         outstandingBalance: 36000,
@@ -270,7 +270,7 @@ export function buildDefaultState() {
         monthlyEmi: 3027,
         startDate: '2026-06-01',
         compounding: 'monthly',
-        notes: 'Flat-rate consumer durable loan',
+        notes: 'Sample flat-rate consumer loan',
         open: false,
         isStarter: false,
         sharedWith: share(['grp_office'])
@@ -278,9 +278,9 @@ export function buildDefaultState() {
       {
         id: 104,
         icon: 'vehicle',
-        title: 'Vehicle Loan',
+        title: 'Sample Vehicle Loan',
         nameKey: 'seedVehicleLoan',
-        lender: 'Example Auto Finance',
+        lender: 'Sample Auto Finance',
         loanType: 'reducing',
         originalPrincipal: 240000,
         outstandingBalance: 160000,
@@ -292,7 +292,7 @@ export function buildDefaultState() {
         monthlyEmi: 5038,
         startDate: '2025-01-01',
         compounding: 'quarterly',
-        notes: 'Quarterly-compounded auto loan',
+        notes: 'Sample quarterly-compounded auto loan',
         open: false,
         isStarter: false,
         sharedWith: share(family)
@@ -311,43 +311,43 @@ export function buildDefaultState() {
     insurances: [
       {
         id: 601,
-        policyName: 'Family Health Shield',
+        policyName: 'Sample Health Cover',
         nameKey: 'starterHealthInsurance',
-        insurer: 'Star Health (Sample)',
+        insurer: 'Sample Health Insurer',
         policyType: 'health',
         sumAssured: 1000000,
         premiumAmount: 18000,
         billingCycle: 'annual',
         renewalDate: isoDateDaysFromNow(140),
-        notes: 'Family floater policy',
+        notes: 'Sample family floater policy',
         isStarter: false,
         sharedWith: share(family)
       },
       {
         id: 602,
-        policyName: 'Term Life Protection',
+        policyName: 'Sample Term Life Cover',
         nameKey: 'starterLifeInsurance',
-        insurer: 'LIC Tech Term (Sample)',
+        insurer: 'Sample Life Insurer',
         policyType: 'life',
         sumAssured: 10000000,
         premiumAmount: 12000,
         billingCycle: 'annual',
         renewalDate: isoDateDaysFromNow(95),
-        notes: 'Pure term cover till age 60',
+        notes: 'Sample pure term policy',
         isStarter: false,
         sharedWith: share(family)
       },
       {
         id: 603,
-        policyName: 'Car Comprehensive Cover',
+        policyName: 'Sample Motor Cover',
         nameKey: 'starterVehicleInsurance',
-        insurer: 'HDFC ERGO (Sample)',
+        insurer: 'Sample Motor Insurer',
         policyType: 'vehicle',
         sumAssured: 950000,
         premiumAmount: 5400,
         billingCycle: 'quarterly',
         renewalDate: isoDateDaysFromNow(18),
-        notes: 'Zero depreciation add-on',
+        notes: 'Sample comprehensive motor policy',
         isStarter: false,
         sharedWith: share(family)
       }
@@ -470,7 +470,16 @@ export function createPrivateStarterState() {
     }
   ];
   starter.shortLoans = [];
-  starter.buckets = starter.buckets.filter(bucket => bucket.householdKey).map(bucket => ({ ...bucket, amount: 0, items: bucket.householdKey === 'groceries' ? [] : bucket.items }));
+  starter.buckets = [
+    ...starter.buckets.filter(bucket => bucket.householdKey).map(bucket => ({
+      ...bucket,
+      amount: 0,
+      isStarter: true,
+      items: bucket.householdKey === 'groceries' ? [] : bucket.items
+    })),
+    { id: 209, householdKey: 'water', icon: 'droplet', name: 'Water Bill', nameKey: 'branchWater', amount: 0, notes: '', isStarter: true, sharedWith: share(family) },
+    { id: 210, householdKey: 'wifi', icon: 'wifi', name: 'Wi-Fi / Broadband', nameKey: 'branchWifi', amount: 0, notes: '', isStarter: true, sharedWith: share(family) }
+  ];
   starter.insurances = [
     { id: 4001, policyName: 'Health Insurance', nameKey: 'starterHealthInsurance', insurer: '', policyType: 'health', sumAssured: 0, premiumAmount: 0, billingCycle: 'annual', renewalDate: '', notes: '', isStarter: true, sharedWith: share(family) },
     { id: 4002, policyName: 'Life / Term Insurance', nameKey: 'starterLifeInsurance', insurer: '', policyType: 'life', sumAssured: 0, premiumAmount: 0, billingCycle: 'annual', renewalDate: '', notes: '', isStarter: true, sharedWith: share(family) },
