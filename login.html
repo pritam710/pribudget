@@ -9,9 +9,6 @@
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="./src/css/themes.css" />
     <script type="module" src="./src/js/login.js"></script>
   </head>
@@ -127,7 +124,7 @@
             <div class="legal-consent-row">
               <input type="checkbox" id="acceptLegal" name="acceptLegal" aria-labelledby="legalConsentText" required />
               <span id="legalConsentText">
-                <label for="acceptLegal" data-i18n="authAgreePrefix">I agree to the </label><button type="button" class="inline-legal-link" data-legal-modal="terms" data-i18n="terms">Terms & Conditions</button><label for="acceptLegal" data-i18n="authAgreeAnd"> and </label><button type="button" class="inline-legal-link" data-legal-modal="privacy" data-i18n="privacyPolicy">Privacy Policy</button>.
+                <label for="acceptLegal" data-i18n="authAgreePrefix">I confirm I am 18 years or older and agree to the </label><button type="button" class="inline-legal-link" data-legal-modal="terms" data-i18n="terms">Terms & Conditions</button><label for="acceptLegal" data-i18n="authAgreeAnd"> and </label><button type="button" class="inline-legal-link" data-legal-modal="privacy" data-i18n="privacyPolicy">Privacy Policy</button><label for="acceptLegal" data-i18n="authAgreeSuffix">.</label>
               </span>
             </div>
             <button class="button button-primary auth-submit" type="submit" data-i18n="authCreateAccount">Create Account</button>

@@ -45,7 +45,7 @@ Enforced identically in [`vercel.json`](vercel.json) and [`_headers`](_headers):
 
 | Header | Value / Purpose |
 | --- | --- |
-| `Content-Security-Policy` | `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://esm.sh; style-src 'self' https://fonts.googleapis.com; style-src-attr 'none'; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co https://esm.sh https://generativelanguage.googleapis.com https://*.vercel.app; upgrade-insecure-requests` |
+| `Content-Security-Policy` | `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://esm.sh; style-src 'self'; style-src-attr 'none'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co https://esm.sh https://generativelanguage.googleapis.com https://*.vercel.app; upgrade-insecure-requests` |
 | `Strict-Transport-Security` | `max-age=63072000; includeSubDomains; preload` |
 | `Cross-Origin-Opener-Policy` | `same-origin` |
 | `X-Frame-Options` | `DENY` |

@@ -13,6 +13,7 @@ const RATE_LIMIT_MAX_REQUESTS = 20;
 const PRIMARY_MODEL = 'gemini-2.5-flash';
 const FALLBACK_MODEL = 'gemini-2.5-flash-lite';
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const GEMINI_TIMEOUT_MS = 15000;
 
 const ALLOWED_EXACT_ORIGINS = new Set([
   'https://pritam710.github.io',
@@ -308,6 +309,31 @@ function extractGenerateContentText(data) {
   return parts.map(p => (typeof p?.text === 'string' ? p.text : '')).join('').trim();
 }
 
+function createTimeoutSignal(timeoutMs = GEMINI_TIMEOUT_MS) {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return { signal: AbortSignal.timeout(timeoutMs), cleanup: () => {} };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    const err = new Error('The operation was aborted due to timeout');
+    err.name = 'TimeoutError';
+    controller.abort(err);
+  }, timeoutMs);
+  if (typeof timer.unref === 'function') timer.unref();
+  return {
+    signal: controller.signal,
+    cleanup: () => clearTimeout(timer)
+  };
+}
+
+function isTimeoutError(err) {
+  if (!err) return false;
+  return err.name === 'TimeoutError'
+    || err.name === 'AbortError'
+    || err.cause?.name === 'TimeoutError'
+    || err.cause?.name === 'AbortError';
+}
+
 async function callGeminiWithFallback({ apiKey, systemInstruction, userText, responseSchema }) {
   const models = [PRIMARY_MODEL, FALLBACK_MODEL];
   let lastError = null;
@@ -325,17 +351,34 @@ async function callGeminiWithFallback({ apiKey, systemInstruction, userText, res
       }
     };
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey
-      },
-      body: JSON.stringify(body)
-    });
+    const { signal, cleanup } = createTimeoutSignal(GEMINI_TIMEOUT_MS);
+    let response;
+    let json = null;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify(body),
+        signal
+      });
+      if (response.ok) {
+        json = await response.json();
+      }
+    } catch (err) {
+      if (isTimeoutError(err)) {
+        const timeoutErr = new Error('AI upstream request timed out. Please try again.');
+        timeoutErr.statusCode = 504;
+        throw timeoutErr;
+      }
+      throw err;
+    } finally {
+      cleanup();
+    }
 
     if (response.ok) {
-      const json = await response.json();
       const text = extractGenerateContentText(json);
       const parsed = safeParseJson(text);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -556,7 +599,8 @@ handler.__constants = {
   MAX_PAYLOAD_BYTES,
   RATE_LIMIT_MAX_REQUESTS,
   PRIMARY_MODEL,
-  FALLBACK_MODEL
+  FALLBACK_MODEL,
+  GEMINI_TIMEOUT_MS
 };
 
 module.exports = handler;
