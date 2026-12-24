@@ -1,5 +1,5 @@
 import { getTotals, itemDisplayName, loanRemaining, monthlyIncome } from './access.js';
-import { calculateAutoEmi, normalizeLoan } from './finance.js';
+import { calculateAutoEmi, calculateInsuranceMonthlyReserve, getAssetCurrentValue, normalizeLoan } from './finance.js';
 import { state } from './state.js';
 
 const GEMINI_KEY_STORAGE = 'pribudget_gemini_api_key_v1';
@@ -773,7 +773,8 @@ export function buildLedgerCsvExport() {
     rows.push(['Loan', itemDisplayName(l), l.loanType, l.lender || l.notes, l.outstandingBalance, l.originalPrincipal, l.annualRate, l.monthlyEmi, `${l.tenureMonths}m / ${l.compounding}`, l.startDate]);
   });
   state.properties.forEach(a => {
-    rows.push(['Asset', itemDisplayName(a), a.assetType || 'real_estate', a.note || '', Number(a.value) || 0, '', '', '', '', '']);
+    const val = getAssetCurrentValue(a, state.loans);
+    rows.push(['Asset', itemDisplayName(a), a.assetType || 'real_estate', a.locality || a.modelName || a.note || '', val, Number(a.purchasePrice) || '', Number(a.appreciationRate) || '', '', a.purchaseYear || '', '']);
   });
   state.incomes.forEach(i => {
     rows.push(['Income', itemDisplayName(i), i.type, i.notes || '', monthlyIncome(i), Number(i.principal) || 0, '', monthlyIncome(i), '', '']);
@@ -781,8 +782,11 @@ export function buildLedgerCsvExport() {
   state.buckets.forEach(b => {
     rows.push(['Bill', itemDisplayName(b), 'fixed_bill', b.notes || '', Number(b.amount) || 0, '', '', Number(b.amount) || 0, '', '']);
   });
-  state.smallExpenses.forEach(e => {
-    rows.push(['Expense', itemDisplayName(e), 'daily_expense', '', Number(e.amount) || 0, '', '', '', '', '']);
+  (state.insurances || []).forEach(p => {
+    rows.push(['Insurance', itemDisplayName(p), p.policyType || 'health', p.insurer || p.notes || '', Number(p.premiumAmount) || 0, Number(p.sumAssured) || 0, '', calculateInsuranceMonthlyReserve(p), p.billingCycle || 'annual', p.renewalDate || '']);
+  });
+  (state.transactions || []).forEach(tx => {
+    rows.push(['Transaction', tx.title || itemDisplayName(tx), tx.kind || 'expense', tx.monthKey || '', Number(tx.amount) || 0, '', '', '', tx.categoryId || '', tx.date || '']);
   });
   // UTF-8 BOM so Microsoft Excel renders ₹ cleanly
   return '\uFEFF' + rows.map(row => row.map(sanitizeCsvCell).join(',')).join('\r\n');
@@ -818,7 +822,7 @@ export function validateBackupPayload(parsed) {
       return { valid: false, error: `Invalid non-object entry inside "${key}" array.` };
     }
   }
-  const optionalArrays = ['smallExpenses', 'groups', 'members', 'shortLoans', 'monthlyHistory'];
+  const optionalArrays = ['smallExpenses', 'groups', 'members', 'shortLoans', 'monthlyHistory', 'insurances', 'transactions'];
   for (const key of optionalArrays) {
     if (parsed[key] === undefined) continue;
     if (!Array.isArray(parsed[key])) {
@@ -840,7 +844,9 @@ export function validateBackupPayload(parsed) {
       assets: sanitized.properties.length,
       incomes: sanitized.incomes.length,
       bills: sanitized.buckets.length,
-      expenses: Array.isArray(sanitized.smallExpenses) ? sanitized.smallExpenses.length : 0
+      expenses: Array.isArray(sanitized.transactions)
+        ? sanitized.transactions.filter(tx => tx.kind === 'expense').length
+        : (Array.isArray(sanitized.smallExpenses) ? sanitized.smallExpenses.length : 0)
     }
   };
 }

@@ -405,3 +405,271 @@ export function applyOneEmiPayment(rawLoan) {
     interestPaid: Math.round(interestPortion)
   };
 }
+
+/* Sprint 2: Month helpers, Property & Vehicle Valuation, Insurance Reserve & Unified Ledger */
+
+export function getMonthKey(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  }
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getPreviousMonthKey(monthKey = getMonthKey()) {
+  const match = /^(\d{4})-(\d{2})$/.exec(String(monthKey || ''));
+  if (!match) return getMonthKey();
+  const d = new Date(Number(match[1]), Number(match[2]) - 1, 1);
+  d.setMonth(d.getMonth() - 1);
+  return getMonthKey(d);
+}
+
+export function formatMonthLabel(monthKey = getMonthKey(), locale = 'en') {
+  const match = /^(\d{4})-(\d{2})$/.exec(String(monthKey || ''));
+  if (!match) return String(monthKey || '');
+  const d = new Date(Number(match[1]), Number(match[2]) - 1, 1);
+  return new Intl.DateTimeFormat(`${locale}-IN`, { month: 'long', year: 'numeric' }).format(d);
+}
+
+export function getRenewalStatus(dateStr = '', referenceDate = new Date()) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
+  if (!match) return { days: null, status: 'none' };
+  const due = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const today = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate());
+  const days = Math.round((due.getTime() - today.getTime()) / 86400000);
+  if (days < 0) return { days, status: 'overdue' };
+  if (days === 0) return { days: 0, status: 'today' };
+  if (days <= 30) return { days, status: 'soon' };
+  return { days, status: 'upcoming' };
+}
+
+function hasManualOverrideValue(raw) {
+  if (raw === null || raw === undefined || raw === '') return false;
+  const num = Number(raw);
+  return Number.isFinite(num) && num >= 0;
+}
+
+export function calculatePropertyValuation(asset = {}, referenceYear = new Date().getFullYear(), linkedLoan = null) {
+  const purchasePrice = Math.max(0, Number(asset.purchasePrice) || 0);
+  const parsedYear = Math.round(Number(asset.purchaseYear) || 0);
+  const purchaseYear = parsedYear >= 1900 && parsedYear <= referenceYear + 1 ? parsedYear : referenceYear;
+  const yearsOwned = Math.max(0, referenceYear - purchaseYear);
+  const rawRate = Number(asset.appreciationRate);
+  const appreciationRate = Number.isFinite(rawRate) ? Math.max(-50, Math.min(50, rawRate)) : 7;
+
+  const estimatedValue = purchasePrice > 0
+    ? Math.round(purchasePrice * Math.pow(1 + appreciationRate / 100, yearsOwned))
+    : Math.max(0, Math.round(Number(asset.value) || 0));
+
+  const hasManualOverride = hasManualOverrideValue(asset.manualValueOverride);
+  const currentValue = hasManualOverride ? Math.round(Number(asset.manualValueOverride)) : estimatedValue;
+  const appreciationAmount = purchasePrice > 0 ? Math.round(currentValue - purchasePrice) : 0;
+  const appreciationPercent = purchasePrice > 0
+    ? Math.round(((currentValue - purchasePrice) / purchasePrice) * 1000) / 10
+    : 0;
+
+  const linkedLoanBalance = linkedLoan ? normalizeLoan(linkedLoan).outstandingBalance : 0;
+  const netEquity = Math.round(currentValue - linkedLoanBalance);
+  const isLoanFree = !linkedLoan || linkedLoanBalance <= 0;
+
+  return {
+    purchasePrice,
+    purchaseYear,
+    yearsOwned,
+    appreciationRate,
+    estimatedValue,
+    hasManualOverride,
+    currentValue,
+    appreciationAmount,
+    appreciationPercent,
+    linkedLoanBalance,
+    netEquity,
+    isLoanFree
+  };
+}
+
+export function calculateVehicleValuation(asset = {}, referenceYear = new Date().getFullYear()) {
+  const purchasePrice = Math.max(0, Number(asset.purchasePrice) || 0);
+  const parsedYear = Math.round(Number(asset.purchaseYear) || 0);
+  const purchaseYear = parsedYear >= 1900 && parsedYear <= referenceYear + 1 ? parsedYear : referenceYear;
+  const yearsOwned = Math.max(0, referenceYear - purchaseYear);
+
+  let estimatedValue = Math.max(0, Math.round(Number(asset.value) || 0));
+  if (purchasePrice > 0) {
+    if (yearsOwned === 0) {
+      estimatedValue = Math.round(purchasePrice);
+    } else {
+      // Realistic Indian vehicle resale curve: 18% Year 1, 10% each subsequent year, floor 15%
+      const raw = purchasePrice * 0.82 * Math.pow(0.90, Math.max(0, yearsOwned - 1));
+      estimatedValue = Math.round(Math.max(purchasePrice * 0.15, raw));
+    }
+  }
+
+  const hasManualOverride = hasManualOverrideValue(asset.manualValueOverride);
+  const currentValue = hasManualOverride ? Math.round(Number(asset.manualValueOverride)) : estimatedValue;
+  const depreciationAmount = purchasePrice > 0 ? Math.round(currentValue - purchasePrice) : 0;
+  const depreciationPercent = purchasePrice > 0
+    ? Math.round(((currentValue - purchasePrice) / purchasePrice) * 1000) / 10
+    : 0;
+
+  return {
+    purchasePrice,
+    purchaseYear,
+    yearsOwned,
+    estimatedValue,
+    hasManualOverride,
+    currentValue,
+    depreciationAmount,
+    depreciationPercent,
+    floorValue: Math.round(purchasePrice * 0.15)
+  };
+}
+
+export function getAssetCurrentValue(asset = {}, loans = [], referenceYear = new Date().getFullYear()) {
+  if (asset.assetType === 'real_estate') {
+    const linkedLoan = asset.linkedLoanId
+      ? (loans || []).find(l => String(l.id) === String(asset.linkedLoanId)) || null
+      : null;
+    return calculatePropertyValuation(asset, referenceYear, linkedLoan).currentValue;
+  }
+  if (asset.assetType === 'vehicle') {
+    return calculateVehicleValuation(asset, referenceYear).currentValue;
+  }
+  return Math.max(0, Math.round(Number(asset.value) || 0));
+}
+
+export function calculateInsuranceMonthlyReserve(policy = {}) {
+  const premium = Math.max(0, Number(policy.premiumAmount) || 0);
+  const cycle = String(policy.billingCycle || 'annual').toLowerCase();
+  if (cycle === 'monthly') return Math.round(premium);
+  if (cycle === 'quarterly') return Math.round(premium / 3);
+  return Math.round(premium / 12);
+}
+
+export function summarizeMonthLedger({
+  monthKey = getMonthKey(),
+  incomes = [],
+  loans = [],
+  buckets = [],
+  insurances = [],
+  transactions = [],
+  netWorth = 0
+} = {}) {
+  const monthlyInflow = incomes.reduce((sum, inc) => {
+    if (inc?.type === 'rental') return sum + (Number(inc.baseRent) || 0) + (Number(inc.tenantLightBill) || 0);
+    return sum + (Number(inc?.monthlyAmount) || 0);
+  }, 0);
+
+  const scheduledEmisTotal = loans.reduce((sum, l) => sum + (Number(normalizeLoan(l).monthlyEmi) || 0), 0);
+  const fixedBillsBudget = buckets.reduce((sum, b) => sum + (Number(b?.amount) || 0), 0);
+  const monthlyInsuranceReserve = insurances.reduce((sum, p) => sum + calculateInsuranceMonthlyReserve(p), 0);
+
+  const monthTxs = (transactions || []).filter(tx => tx && tx.monthKey === monthKey);
+  const emiTxs = monthTxs.filter(tx => tx.kind === 'emi');
+  const billTxs = monthTxs.filter(tx => tx.kind === 'bill');
+  const insuranceTxs = monthTxs.filter(tx => tx.kind === 'insurance');
+  const expenseTxs = monthTxs.filter(tx => tx.kind === 'expense');
+
+  const paidEmisTotal = emiTxs.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+  const paidBillsTotal = billTxs.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+  const paidInsurancesTotal = insuranceTxs.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+  const dailyExpensesTotal = expenseTxs.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+
+  const paidBillIds = new Set(billTxs.map(tx => String(tx.linkedId)));
+  const paidInsuranceIds = new Set(insuranceTxs.map(tx => String(tx.linkedId)));
+  const paidEmiIds = new Set(emiTxs.map(tx => String(tx.linkedId)));
+
+  const categoryTotalsMap = new Map();
+  expenseTxs.forEach(tx => {
+    const key = tx.categoryId !== null && tx.categoryId !== undefined && tx.categoryId !== '' ? String(tx.categoryId) : 'uncategorized';
+    categoryTotalsMap.set(key, (categoryTotalsMap.get(key) || 0) + (Number(tx.amount) || 0));
+  });
+
+  const actualOutflow = paidEmisTotal + paidBillsTotal + paidInsurancesTotal + dailyExpensesTotal;
+  const plannedOutflow = scheduledEmisTotal + fixedBillsBudget + monthlyInsuranceReserve;
+  const netSaved = monthlyInflow - actualOutflow;
+  const savingsRate = monthlyInflow > 0 ? Math.round(((netSaved / monthlyInflow) * 100) * 10) / 10 : 0;
+
+  return {
+    monthKey,
+    monthlyInflow: Math.round(monthlyInflow),
+    scheduledEmisTotal: Math.round(scheduledEmisTotal),
+    fixedBillsBudget: Math.round(fixedBillsBudget),
+    monthlyInsuranceReserve: Math.round(monthlyInsuranceReserve),
+    plannedOutflow: Math.round(plannedOutflow),
+    paidEmisTotal: Math.round(paidEmisTotal),
+    paidBillsTotal: Math.round(paidBillsTotal),
+    paidInsurancesTotal: Math.round(paidInsurancesTotal),
+    dailyExpensesTotal: Math.round(dailyExpensesTotal),
+    actualOutflow: Math.round(actualOutflow),
+    netSaved: Math.round(netSaved),
+    savingsRate,
+    netWorth: Math.round(netWorth),
+    paidBillIds,
+    paidInsuranceIds,
+    paidEmiIds,
+    categoryTotals: Object.fromEntries(categoryTotalsMap.entries()),
+    counts: {
+      emis: emiTxs.length,
+      bills: billTxs.length,
+      insurances: insuranceTxs.length,
+      expenses: expenseTxs.length,
+      total: monthTxs.length
+    }
+  };
+}
+
+export function archiveMonthRecord(existingHistory = [], summary, buckets = [], { clearExpenses = false, transactions = [], nowIso = new Date().toISOString() } = {}) {
+  const bucketLookup = new Map((buckets || []).map(b => [String(b.id), b.name || '']));
+  const categories = Object.entries(summary.categoryTotals || {}).map(([catId, amount]) => ({
+    categoryId: catId,
+    label: catId === 'uncategorized' ? 'Other' : (bucketLookup.get(catId) || 'Other'),
+    amount: Math.round(Number(amount) || 0)
+  })).sort((a, b) => b.amount - a.amount);
+
+  const entry = {
+    id: `hist_${summary.monthKey}`,
+    monthKey: summary.monthKey,
+    month: formatMonthLabel(summary.monthKey, 'en'),
+    income: summary.monthlyInflow,
+    emisPaid: summary.paidEmisTotal,
+    billsPaid: summary.paidBillsTotal,
+    insurancesPaid: summary.paidInsurancesTotal,
+    dailyExpenses: summary.dailyExpensesTotal,
+    totalOutflow: summary.actualOutflow,
+    netSaved: summary.netSaved,
+    netWorth: summary.netWorth,
+    categories,
+    archivedAt: nowIso,
+    sharedWith: { private: false, groups: ['grp_family'], members: [] }
+  };
+
+  const nextHistory = [
+    entry,
+    ...(existingHistory || []).filter(item => item.monthKey !== summary.monthKey && String(item.id) !== String(entry.id))
+  ];
+
+  const nextTransactions = clearExpenses
+    ? (transactions || []).filter(tx => !(tx.monthKey === summary.monthKey && tx.kind === 'expense'))
+    : [...(transactions || [])];
+
+  return { entry, history: nextHistory, transactions: nextTransactions };
+}
+
+export function shouldShowMonthCloseReminder({
+  referenceDate = new Date(),
+  monthlyHistory = [],
+  transactions = [],
+  dismissedMonth = ''
+} = {}) {
+  const day = referenceDate.getDate();
+  if (day < 1 || day > 5) return { show: false, monthKey: '' };
+  const prevMonthKey = getPreviousMonthKey(getMonthKey(referenceDate));
+  if (dismissedMonth === prevMonthKey) return { show: false, monthKey: prevMonthKey };
+  const alreadyArchived = (monthlyHistory || []).some(h => h.monthKey === prevMonthKey);
+  if (alreadyArchived) return { show: false, monthKey: prevMonthKey };
+  const hasPrevData = (transactions || []).some(tx => tx.monthKey === prevMonthKey);
+  return { show: hasPrevData, monthKey: prevMonthKey };
+}
+

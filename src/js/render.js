@@ -1,5 +1,6 @@
 import {
   assetTypeLabel,
+  billingCycleLabel,
   canViewerSee,
   compoundingLabel,
   escapeHtml,
@@ -7,16 +8,31 @@ import {
   formatINR,
   getTotals,
   iconSvg,
+  insuranceTypeLabel,
   itemDisplayName,
   loanRemaining,
   loanTimeLeft,
   loanTypeLabel,
   monthlyIncome,
+  propertySubtypeLabel,
   sharingLabel,
+  vehicleTypeLabel,
   viewerLabel
 } from './access.js';
 import { GEMINI_MODELS, getGeminiApiKey, getGeminiModel, hasGeminiKey } from './ai.js';
-import { formatPayoffDate, normalizeLoan, simulateAmortization, simulatePrepayment } from './finance.js';
+import {
+  calculateInsuranceMonthlyReserve,
+  calculatePropertyValuation,
+  calculateVehicleValuation,
+  formatMonthLabel,
+  formatPayoffDate,
+  getMonthKey,
+  getRenewalStatus,
+  normalizeLoan,
+  shouldShowMonthCloseReminder,
+  simulateAmortization,
+  simulatePrepayment
+} from './finance.js';
 import { t, translateDom } from './i18n.js';
 import { hasBiometricEnabled, hasPinEnabled, saveThemePreference } from './security.js';
 import { AVATAR_TONES, FINANCIAL_GOALS, getProfileInitials, normalizeProfile, state } from './state.js';
@@ -52,7 +68,7 @@ export function renderApp(context = {}) {
   if (!root) return;
   const page = state.activePage || 'overview';
   const renderers = {
-    overview: renderOverview,
+    overview: () => renderOverview(context),
     incomes: () => renderIncomes(context),
     assets: () => renderAssets(context),
     loans: () => renderLoans(context.simStateMap, context),
@@ -60,7 +76,7 @@ export function renderApp(context = {}) {
     profile: () => renderProfile(context),
     settings: () => renderSettings(context)
   };
-  root.innerHTML = (renderers[page] || renderOverview)();
+  root.innerHTML = (renderers[page] || (() => renderOverview(context)))();
   translateDom(root);
 }
 
@@ -229,23 +245,51 @@ function incomeBadge(type) {
   return type === 'lending' ? t('lendingType') : type === 'rental' ? t('rentalType') : t('directType');
 }
 
+function starterBadge(item) {
+  if (!item?.isStarter) return '';
+  return `<span class="starter-pill">${escapeHtml(t('starterBadge'))}</span>`;
+}
+
+function monthCloseReminderHtml() {
+  const reminder = shouldShowMonthCloseReminder({
+    monthlyHistory: state.monthlyHistory,
+    transactions: state.transactions,
+    dismissedMonth: state.reminderDismissedMonth
+  });
+  if (!reminder.show) return '';
+  const monthLabel = formatMonthLabel(reminder.monthKey, state.language || 'en');
+  return `<aside class="month-reminder-banner" role="status">
+    <div class="month-reminder-copy">
+      ${iconSvg('calendar')}
+      <span>${escapeHtml(t('monthCloseReminderText', { month: monthLabel }))}</span>
+    </div>
+    <div class="month-reminder-actions">
+      <button type="button" class="button button-primary compact-action" data-action="open-monthly-report" data-month-key="${escapeHtml(reminder.monthKey)}">${escapeHtml(t('monthCloseShareBtn'))}</button>
+      <button type="button" class="helper-tip-close" data-action="dismiss-month-reminder" data-month-key="${escapeHtml(reminder.monthKey)}" aria-label="${escapeHtml(t('tipDismiss'))}">×</button>
+    </div>
+  </aside>`;
+}
+
 function renderOverview() {
   const totals = getTotals();
   const incomes = totals.incomes.slice(0, 4);
   const loans = totals.loans.slice(0, 4);
-  const totalOutflow = totals.monthlyEmi + totals.householdBills;
-  const maxFlow = Math.max(totals.monthlyInflow, totalOutflow, 1);
-  const usagePercent = Math.min(100, Math.round((totalOutflow / maxFlow) * 100));
+  const maxFlow = Math.max(totals.monthlyInflow, totals.actualOutflow, 1);
+  const usagePercent = Math.min(100, Math.round((totals.actualOutflow / maxFlow) * 100));
   const netSavedPrefix = totals.netSaved > 0 ? '+' : '';
+  const activeMonthLabel = formatMonthLabel(totals.monthKey, state.language || 'en');
 
   const foir = totals.foir;
   const foirDisplay = !foir.valid ? t('foirNoIncome') : `${foir.percent.toFixed(1)}%`;
   const foirStatusText = foir.status === 'healthy' ? t('foirHealthy') : foir.status === 'moderate' ? t('foirModerate') : t('foirHigh');
   const foirProgress = Math.min(100, Math.round(foir.percent));
 
+  const billsAndInsOutflow = totals.paidBillsTotal + totals.paidInsurancesTotal + totals.dailyExpensesTotal;
+
   return `
+    ${monthCloseReminderHtml()}
     <section class="home-summary-card" aria-label="${escapeHtml(t('monthlySummary'))}">
-      <p class="eyebrow">${escapeHtml(t('overviewEyebrow'))}</p>
+      <p class="eyebrow">${escapeHtml(t('overviewEyebrow'))} · ${escapeHtml(activeMonthLabel)}</p>
       <div class="summary-primary">
         <span class="summary-label">${escapeHtml(t('netWorth'))}</span>
         <strong class="money summary-figure ${totals.netWorth < 0 ? 'is-negative' : ''}">${formatINR(totals.netWorth)}</strong>
@@ -273,7 +317,7 @@ function renderOverview() {
           <div class="summary-cashflow-head">
             <div>
               <span class="summary-label">${escapeHtml(t('monthlyCashflow'))}</span>
-              <small class="summary-sub">${escapeHtml(t('monthlyCashflowSub'))}</small>
+              <small class="summary-sub">${escapeHtml(t('overviewOutflowSub', { outflow: formatINR(totals.actualOutflow), planned: formatINR(totals.plannedOutflow) }))}</small>
             </div>
             <strong class="money summary-cashflow-figure ${totals.netSaved < 0 ? 'is-negative' : 'is-positive'}">${netSavedPrefix}${formatINR(totals.netSaved)}</strong>
           </div>
@@ -284,9 +328,9 @@ function renderOverview() {
 
     <section class="home-kpi-grid" aria-label="${escapeHtml(t('monthlySummary'))}">
       ${kpiCard({ titleKey: 'monthlyInflow', value: totals.monthlyInflow, noteText: t('interestRentWork'), icon: 'income', page: 'incomes', tone: 'kpi-positive' })}
-      ${kpiCard({ titleKey: 'monthlyEmi', value: totals.monthlyEmi, noteText: t('housePersonalGadgets', { debt: formatINR(totals.totalDebt) }), icon: 'loans', page: 'loans' })}
-      ${kpiCard({ titleKey: 'homeBills', value: totals.householdBills, noteText: t('lightsGroceriesExtras'), icon: 'bills', page: 'bills' })}
-      ${kpiCard({ titleKey: 'netBalance', value: totals.netSaved, noteText: t('afterEmisBills'), icon: 'wallet', page: 'bills', tone: totals.netSaved < 0 ? 'kpi-negative' : 'kpi-positive' })}
+      ${kpiCard({ titleKey: 'monthlyEmi', value: totals.monthlyEmi, noteText: t('overviewEmiSub', { paid: formatINR(totals.paidEmisTotal), debt: formatINR(totals.totalDebt) }), icon: 'loans', page: 'loans' })}
+      ${kpiCard({ titleKey: 'overviewBillsIns', value: billsAndInsOutflow, noteText: t('overviewBillsInsSub', { budget: formatINR(totals.fixedBills), reserve: formatINR(totals.monthlyInsuranceReserve) }), icon: 'bills', page: 'bills' })}
+      ${kpiCard({ titleKey: 'netBalance', value: totals.netSaved, noteText: t('overviewNetSavedSub', { rate: totals.savingsRate.toFixed(1) }), icon: 'wallet', page: 'bills', tone: totals.netSaved < 0 ? 'kpi-negative' : 'kpi-positive' })}
     </section>
 
     <section class="split-section home-glance-grid">
@@ -375,10 +419,13 @@ function renderIncomes(context = {}) {
     <section class="card-grid">${incomes.length ? incomes.map(income => {
       const total = monthlyIncome(income);
       const rate = income.type === 'lending' && income.principal > 0 ? (total / income.principal * 100).toFixed(2) : '';
-      return `<article class="card income-card">
+      return `<article class="card income-card ${income.isStarter ? 'is-starter' : ''}">
         <div class="card-top">
           <div>
-            <span class="type-badge">${escapeHtml(incomeBadge(income.type))}</span>
+            <div class="badge-row">
+              <span class="type-badge">${escapeHtml(incomeBadge(income.type))}</span>
+              ${starterBadge(income)}
+            </div>
             <h2>${escapeHtml(itemDisplayName(income))}</h2>
             ${income.notes ? `<p class="card-subtitle">${escapeHtml(income.notes)}</p>` : ''}
           </div>
@@ -395,6 +442,106 @@ function renderIncomes(context = {}) {
     }).join('') : emptyState()}</section>`;
 }
 
+function renderPropertyCard(property, loans) {
+  const linkedLoan = property.linkedLoanId
+    ? loans.find(l => String(l.id) === String(property.linkedLoanId)) || null
+    : null;
+  const val = calculatePropertyValuation(property, new Date().getFullYear(), linkedLoan);
+  const subtype = propertySubtypeLabel(property.propertySubtype);
+  const appSign = val.appreciationPercent > 0 ? '+' : '';
+  const appTone = val.appreciationPercent >= 0 ? 'is-positive' : 'is-negative';
+  const metaParts = [
+    property.locality ? `${property.locality}` : '',
+    property.areaSqft > 0 ? `${property.areaSqft.toLocaleString('en-IN')} sq.ft.` : ''
+  ].filter(Boolean).join(' · ');
+
+  return `<article class="card asset-card asset-card-deep ${property.isStarter ? 'is-starter' : ''}">
+    <div class="card-top">
+      <div class="asset-title">
+        <span class="asset-icon">${iconSvg(property.icon || 'home')}</span>
+        <div>
+          <div class="badge-row">
+            <span class="type-badge asset-type-badge">${escapeHtml(subtype)}</span>
+            ${val.isLoanFree ? `<span class="equity-pill is-free">${iconSvg('check')} ${escapeHtml(t('assetLoanFree'))}</span>` : `<span class="equity-pill is-linked">${escapeHtml(t('assetLoanLinked'))}</span>`}
+            ${starterBadge(property)}
+          </div>
+          <h2>${escapeHtml(itemDisplayName(property))}</h2>
+          ${metaParts ? `<p class="asset-meta-line">${iconSvg('mapPin')} <span>${escapeHtml(metaParts)}</span></p>` : (property.noteKey ? `<p>${escapeHtml(t(property.noteKey))}</p>` : (property.note ? `<p>${escapeHtml(property.note)}</p>` : ''))}
+        </div>
+      </div>
+      ${itemActionButtons('properties', property.id, 'edit-property')}
+    </div>
+
+    <div class="valuation-grid">
+      <div class="valuation-stat">
+        <span>${escapeHtml(t(val.hasManualOverride ? 'assetManualValueLabel' : 'assetEstValueLabel'))}</span>
+        <strong class="money">${formatINR(val.currentValue)}</strong>
+        ${val.purchasePrice > 0 ? `<small class="${appTone}">${appSign}${val.appreciationPercent.toFixed(1)}% · ${escapeHtml(t('assetSinceYear', { year: val.purchaseYear }))}</small>` : `<small>${escapeHtml(t('assetTapReviewHint'))}</small>`}
+      </div>
+      <div class="valuation-stat">
+        <span>${escapeHtml(t('assetNetEquityLabel'))}</span>
+        <strong class="money ${val.netEquity < 0 ? 'is-negative' : 'is-positive'}">${formatINR(val.netEquity)}</strong>
+        <small>${val.isLoanFree ? escapeHtml(t('assetNoLinkedDebt')) : `${escapeHtml(itemDisplayName(linkedLoan))}: ${formatINR(val.linkedLoanBalance)}`}</small>
+      </div>
+    </div>
+
+    ${state.viewerRole === 'self' ? `
+      <div class="asset-card-actions">
+        <button class="button button-quiet compact-action" type="button" data-action="review-value" data-id="${escapeHtml(property.id)}">
+          ${iconSvg('sliders')} ${escapeHtml(t('assetReviewValueBtn'))}
+        </button>
+      </div>
+    ` : ''}
+    ${accessFooter('properties', property)}
+  </article>`;
+}
+
+function renderVehicleCard(vehicle) {
+  const val = calculateVehicleValuation(vehicle, new Date().getFullYear());
+  const vtype = vehicleTypeLabel(vehicle.vehicleType);
+  const depTone = val.depreciationPercent < 0 ? 'is-negative' : 'is-positive';
+  const depSign = val.depreciationPercent > 0 ? '+' : '';
+
+  return `<article class="card asset-card asset-card-deep ${vehicle.isStarter ? 'is-starter' : ''}">
+    <div class="card-top">
+      <div class="asset-title">
+        <span class="asset-icon">${iconSvg('vehicle')}</span>
+        <div>
+          <div class="badge-row">
+            <span class="type-badge asset-type-badge">${escapeHtml(vtype)}</span>
+            ${starterBadge(vehicle)}
+          </div>
+          <h2>${escapeHtml(itemDisplayName(vehicle))}</h2>
+          <p class="asset-meta-line">${escapeHtml(vehicle.modelName || (vehicle.noteKey ? t(vehicle.noteKey) : vehicle.note || ''))}</p>
+        </div>
+      </div>
+      ${itemActionButtons('properties', vehicle.id, 'edit-property')}
+    </div>
+
+    <div class="valuation-grid">
+      <div class="valuation-stat">
+        <span>${escapeHtml(t(val.hasManualOverride ? 'assetManualValueLabel' : 'assetResaleEstLabel'))}</span>
+        <strong class="money">${formatINR(val.currentValue)}</strong>
+        ${val.purchasePrice > 0 ? `<small class="${depTone}">${depSign}${val.depreciationPercent.toFixed(1)}% · ${escapeHtml(t('assetSinceYear', { year: val.purchaseYear }))}</small>` : `<small>${escapeHtml(t('assetTapReviewHint'))}</small>`}
+      </div>
+      <div class="valuation-stat">
+        <span>${escapeHtml(t('assetPurchasePriceLabel'))}</span>
+        <strong class="money">${formatINR(val.purchasePrice || vehicle.value || 0)}</strong>
+        <small>${val.yearsOwned > 0 ? escapeHtml(t('assetAgeYears', { years: val.yearsOwned })) : escapeHtml(t('assetNewThisYear'))}</small>
+      </div>
+    </div>
+
+    ${state.viewerRole === 'self' ? `
+      <div class="asset-card-actions">
+        <button class="button button-quiet compact-action" type="button" data-action="review-value" data-id="${escapeHtml(vehicle.id)}">
+          ${iconSvg('sliders')} ${escapeHtml(t('assetReviewValueBtn'))}
+        </button>
+      </div>
+    ` : ''}
+    ${accessFooter('properties', vehicle)}
+  </article>`;
+}
+
 function renderAssets(context = {}) {
   const totals = getTotals();
   const properties = totals.properties;
@@ -402,27 +549,34 @@ function renderAssets(context = {}) {
   const add = `<button class="button button-primary" type="button" data-action="add-property">＋ ${escapeHtml(t('addProperty'))}</button>`;
   return `${heading('navAssets', 'assetTitle', 'assetIntro', add)}
     ${helperTipHtml('assets', 'tipAssets', context)}
-    <section class="bill-summary">
+    <section class="bill-summary assets-summary-row">
       ${amountCard('propertyTotal', totals.combinedAssets, `${t('principalLent')}: ${formatINR(totals.principalLent)}`)}
       ${amountCard('totalDebt', totals.totalDebt, '', totals.totalDebt > 0 ? 'metric-negative' : '')}
       ${amountCard('netWorth', totals.netWorth, t('netWorthSub', { assets: formatINR(totals.combinedAssets), debt: formatINR(totals.totalDebt) }), totals.netWorth < 0 ? 'metric-negative' : 'metric-green')}
     </section>
     <section class="card-grid asset-grid">
-      ${properties.map(property => `<article class="card asset-card">
-        <div class="card-top">
-          <div class="asset-title">
-            <span class="asset-icon">${iconSvg(property.icon)}</span>
-            <div>
-              <span class="type-badge asset-type-badge">${escapeHtml(assetTypeLabel(property.assetType))}</span>
-              <h2>${escapeHtml(itemDisplayName(property))}</h2>
-              <p>${escapeHtml(property.noteKey ? t(property.noteKey) : property.note || '')}</p>
+      ${properties.map(property => {
+        if (property.assetType === 'real_estate') return renderPropertyCard(property, state.loans);
+        if (property.assetType === 'vehicle') return renderVehicleCard(property);
+        return `<article class="card asset-card ${property.isStarter ? 'is-starter' : ''}">
+          <div class="card-top">
+            <div class="asset-title">
+              <span class="asset-icon">${iconSvg(property.icon)}</span>
+              <div>
+                <div class="badge-row">
+                  <span class="type-badge asset-type-badge">${escapeHtml(assetTypeLabel(property.assetType))}</span>
+                  ${starterBadge(property)}
+                </div>
+                <h2>${escapeHtml(itemDisplayName(property))}</h2>
+                <p>${escapeHtml(property.noteKey ? t(property.noteKey) : property.note || '')}</p>
+              </div>
             </div>
+            ${itemActionButtons('properties', property.id, 'edit-property')}
           </div>
-          ${itemActionButtons('properties', property.id, 'edit-property')}
-        </div>
-        ${moneyStepper({ collection: 'properties', id: property.id, field: 'value', label: 'propertyValue', value: property.value, step: 10000 })}
-        ${accessFooter('properties', property)}
-      </article>`).join('')}
+          ${moneyStepper({ collection: 'properties', id: property.id, field: 'value', label: 'propertyValue', value: property.value, step: 10000 })}
+          ${accessFooter('properties', property)}
+        </article>`;
+      }).join('')}
       ${lent.map(income => `<article class="card lent-card"><div class="card-top"><div><span class="type-badge">${escapeHtml(t('lentAsset'))}</span><h2>${escapeHtml(itemDisplayName(income))}</h2></div><button class="text-button" type="button" data-page="incomes">${escapeHtml(t('navIncome'))} →</button></div><div class="lent-stats"><div><span>${escapeHtml(t('principalGiven'))}</span><strong class="money">${formatINR(income.principal)}</strong></div><div><span>${escapeHtml(t('monthlyReturn'))}</span><strong class="money">+${formatINR(monthlyIncome(income))}</strong></div></div>${accessFooter('incomes', income)}</article>`).join('')}
       ${properties.length || lent.length ? '' : emptyState()}
     </section>`;
@@ -523,13 +677,16 @@ function renderLoans(simStateMap, context = {}) {
           ? t('prepayRecastBasis', { lump: formatINR(simResult.lumpSumEquivalent) })
           : '';
 
-    return `<article class="card loan-card" data-loan-card="${escapeHtml(loan.id)}">
+    const isEmiPaidThisMonth = totals.paidEmiIds?.has(String(loan.id));
+    return `<article class="card loan-card ${loan.isStarter ? 'is-starter' : ''}" data-loan-card="${escapeHtml(loan.id)}">
       <div class="loan-head">
         <span class="loan-sticker">${iconSvg(loan.icon)}</span>
         <div class="loan-heading">
           <div class="loan-badges">
             <span class="type-badge">${escapeHtml(loanTypeLabel(loan.loanType))}</span>
             ${loan.lender ? `<span class="lender-chip">${escapeHtml(loan.lender)}</span>` : ''}
+            ${isEmiPaidThisMonth ? `<span class="paid-pill is-paid">${iconSvg('check')} ${escapeHtml(t('paidThisMonth'))}</span>` : ''}
+            ${starterBadge(loan)}
           </div>
           <h2>${escapeHtml(itemDisplayName(loan))}</h2>
         </div>
@@ -668,69 +825,428 @@ function renderLoans(simStateMap, context = {}) {
     </section>`;
 }
 
-function renderBills(context = {}) {
-  const totals = getTotals();
+function renderBillsFixedTab(totals) {
   const buckets = totals.buckets;
-  const monthNow = new Date().toLocaleDateString(`${state.language || 'en'}-IN`, { month: 'long', year: 'numeric' });
-  const addBillBtn = `<button class="button button-primary" type="button" data-action="add-bill">＋ ${escapeHtml(t('addBill'))}</button>`;
-  return `${heading('navBills', 'billsTitle', 'billsIntro', addBillBtn)}
-    ${helperTipHtml('bills', 'tipBills', context)}
-    <section class="bill-summary">
-      ${amountCard('afterEmis', totals.afterEmis)}
-      ${amountCard('fixedBills', totals.fixedBills)}
-      ${amountCard('smallExpenses', totals.smallTotal)}
-      ${amountCard('netSaved', totals.netSaved, '', totals.netSaved < 0 ? 'metric-negative' : 'metric-green')}
-    </section>
-    <section class="section-block">
-      <div class="section-title-row"><div><p class="eyebrow">${escapeHtml(t('fixedBills'))}</p><h2>${escapeHtml(t('householdExpensesTitle'))}</h2></div></div>
-      <div class="card-grid bill-grid household-branches">
-        ${buckets.length ? buckets.map(bucket => `<article class="card bill-card">
+  return `<section class="section-block">
+    <div class="section-title-row">
+      <div>
+        <p class="eyebrow">${escapeHtml(t('fixedBills'))}</p>
+        <h2>${escapeHtml(t('householdExpensesTitle'))}</h2>
+      </div>
+      ${state.viewerRole === 'self' ? `<button class="button button-primary compact-action" type="button" data-action="add-bill">＋ ${escapeHtml(t('addBill'))}</button>` : ''}
+    </div>
+    <div class="card-grid bill-grid household-branches">
+      ${buckets.length ? buckets.map(bucket => {
+        const isPaid = totals.paidBillIds.has(String(bucket.id));
+        const budgetAmt = Math.max(0, Number(bucket.amount) || 0);
+        const catSpent = Math.max(0, Number(totals.categoryTotals[String(bucket.id)]) || 0);
+        const pct = budgetAmt > 0 ? Math.min(100, Math.round((catSpent / budgetAmt) * 100)) : 0;
+        const overBudget = budgetAmt > 0 && catSpent > budgetAmt;
+        return `<article class="card bill-card ${isPaid ? 'is-paid-card' : ''}">
           <div class="bill-title">
             <span class="bill-icon">${iconSvg(bucket.icon)}</span>
-            <h3>${escapeHtml(itemDisplayName(bucket))}</h3>
+            <div class="bill-heading-copy">
+              <div class="badge-row">
+                <span class="paid-pill ${isPaid ? 'is-paid' : 'is-unpaid'}">${escapeHtml(t(isPaid ? 'statusPaid' : 'statusUnpaid'))}</span>
+              </div>
+              <h3>${escapeHtml(itemDisplayName(bucket))}</h3>
+            </div>
             ${itemActionButtons('buckets', bucket.id, 'edit-bill')}
           </div>
           ${bucket.notes ? `<p class="card-subtitle bill-note">${escapeHtml(bucket.notes)}</p>` : ''}
           ${moneyStepper({ collection: 'buckets', id: bucket.id, field: 'amount', label: 'amount', value: bucket.amount, step: 200 })}
+          ${budgetAmt > 0 ? `
+            <div class="category-budget-box">
+              <div class="category-budget-head">
+                <span>${escapeHtml(t('dailySpentLabel'))}: <strong class="money ${overBudget ? 'is-negative' : ''}">${formatINR(catSpent)}</strong></span>
+                <small class="${overBudget ? 'is-negative' : 'muted'}">${pct}%</small>
+              </div>
+              <progress class="progress-track category-budget-bar ${overBudget ? 'is-over' : ''}" value="${pct}" max="100" aria-label="${escapeHtml(t('dailySpentLabel'))}"></progress>
+            </div>
+          ` : ''}
+          ${state.viewerRole === 'self' ? `
+            <div class="mark-paid-row">
+              <button type="button" class="button ${isPaid ? 'button-quiet' : 'button-primary'} compact-action mark-paid-btn" data-action="toggle-bill-paid" data-id="${escapeHtml(bucket.id)}">
+                ${isPaid ? `${iconSvg('undo')} ${escapeHtml(t('undoPaidBtn'))}` : `${iconSvg('checkCircle')} ${escapeHtml(t('markPaidBtn'))}`}
+              </button>
+            </div>
+          ` : ''}
           ${bucket.householdKey === 'groceries' ? renderGroceryChecklist(bucket) : ''}
           ${accessFooter('buckets', bucket)}
-        </article>`).join('') : emptyState()}
+        </article>`;
+      }).join('') : emptyState()}
+    </div>
+  </section>`;
+}
+
+function renderRenewalPill(renewalDate) {
+  const info = getRenewalStatus(renewalDate);
+  if (info.status === 'none') return '';
+  if (info.status === 'overdue') {
+    return `<span class="renewal-pill is-overdue">${iconSvg('clock')} ${escapeHtml(t('renewalOverdueDays', { days: Math.abs(info.days) }))}</span>`;
+  }
+  if (info.status === 'today') {
+    return `<span class="renewal-pill is-overdue">${iconSvg('clock')} ${escapeHtml(t('renewalDueToday'))}</span>`;
+  }
+  if (info.status === 'soon') {
+    return `<span class="renewal-pill is-soon">${iconSvg('clock')} ${escapeHtml(t('renewalDueInDays', { days: info.days }))}</span>`;
+  }
+  return `<span class="renewal-pill is-upcoming">${iconSvg('calendar')} ${escapeHtml(t('renewalDueInDays', { days: info.days }))}</span>`;
+}
+
+function renderInsurancesTab(totals) {
+  const policies = totals.insurances || [];
+  const totalSumAssured = policies.reduce((sum, p) => sum + (Number(p.sumAssured) || 0), 0);
+  const reserve = totals.monthlyInsuranceReserve;
+  return `<section class="section-block">
+    <div class="section-title-row">
+      <div>
+        <p class="eyebrow">${escapeHtml(t('tabInsurances'))}</p>
+        <h2>${escapeHtml(t('insuranceTitle'))}</h2>
+        <p class="muted">${escapeHtml(t('insuranceIntro'))}</p>
       </div>
+      ${state.viewerRole === 'self' ? `<button class="button button-primary compact-action" type="button" data-action="add-insurance">＋ ${escapeHtml(t('addInsurance'))}</button>` : ''}
+    </div>
+
+    <section class="bill-summary insurance-summary">
+      <article class="metric-card"><span class="metric-label">${escapeHtml(t('insTotalPolicies'))}</span><strong class="money metric-value">${policies.length}</strong></article>
+      <article class="metric-card"><span class="metric-label">${escapeHtml(t('insTotalCover'))}</span><strong class="money metric-value">${formatINR(totalSumAssured)}</strong></article>
+      <article class="metric-card metric-green"><span class="metric-label">${escapeHtml(t('insMonthlyReserve'))}</span><strong class="money metric-value">${formatINR(reserve)}</strong><small class="metric-note">${escapeHtml(t('insPaidThisMonth', { amount: formatINR(totals.paidInsurancesTotal) }))}</small></article>
     </section>
-    <section class="section-block section-card">
-      <div class="section-title-row"><div><p class="eyebrow">${escapeHtml(t('smallExpenses'))}</p><h2>${escapeHtml(t('smallExpenses'))}</h2><p class="muted">${escapeHtml(t('smallExpensesHelp'))}</p></div></div>
-      <form class="quick-add" data-form="small-expense">
-        <label class="field-group"><span>${escapeHtml(t('expenseName'))}</span><input class="input" name="name" required placeholder="${escapeHtml(t('expenseName'))}" /></label>
-        <label class="field-group"><span>${escapeHtml(t('expenseAmount'))}</span><input class="input money-input" name="amount" type="number" min="0" step="1" inputmode="numeric" required placeholder="0" /></label>
-        <button class="button button-primary" type="submit">＋ ${escapeHtml(t('addExpense'))}</button>
-      </form>
-      <div class="expense-list">
-        ${totals.smallExpenses.map(expense => `<div class="expense-row">
-          <span class="receipt-icon">${iconSvg('record')}</span>
-          <input class="input expense-name" ${state.viewerRole === 'self' ? '' : 'readonly'} value="${escapeHtml(itemDisplayName(expense))}" aria-label="${escapeHtml(t('expenseName'))}" data-action="edit-value" data-collection="smallExpenses" data-id="${escapeHtml(expense.id)}" data-field="name" />
-          <div class="expense-amount">${moneyStepper({ collection: 'smallExpenses', id: expense.id, field: 'amount', label: 'expenseAmount', value: expense.amount, step: 100 })}</div>
-          ${state.viewerRole === 'self' ? `${accessFooter('smallExpenses', expense)}${itemActionButtons('smallExpenses', expense.id, 'edit-expense')}` : ''}
-        </div>`).join('') || emptyState()}
-      </div>
-    </section>
-    <section class="section-block section-card">
-      <div class="section-title-row"><div><p class="eyebrow">${escapeHtml(t('monthlyHistory'))}</p><h2>${escapeHtml(t('monthlyHistory'))}</h2></div></div>
-      <form class="history-add" data-form="history">
-        <label class="field-group"><span>${escapeHtml(t('historyMonth'))}</span><input class="input" name="month" value="${escapeHtml(monthNow)}" /></label>
-        <button class="button button-primary" type="submit">${escapeHtml(t('saveSnapshot'))}</button>
-      </form>
-      <div class="history-grid">
-        ${state.monthlyHistory.filter(canViewerSee).map(item => `<article class="history-card">
-          <div class="history-heading"><h3>${escapeHtml(item.month)}</h3><button class="icon-button icon-button-danger" type="button" data-action="delete-item" data-collection="monthlyHistory" data-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(t('delete'))}">${iconSvg('trash')}</button></div>
-          <div class="history-values">
-            <span>${escapeHtml(t('tenantRentLight'))}<b class="money">${formatINR(item.tenantRentPlusLight)}</b></span>
-            <span>${escapeHtml(t('homeLightBill'))}<b class="money">${formatINR(item.homeLightBill)}</b></span>
-            <span>${escapeHtml(t('homeGasBill'))}<b class="money">${formatINR(item.homeGasBill)}</b></span>
-            <span>${escapeHtml(t('netSaved'))}<b class="money">${formatINR(item.netSaved)}</b></span>
+
+    <div class="card-grid insurance-grid">
+      ${policies.length ? policies.map(policy => {
+        const isPaid = totals.paidInsuranceIds.has(String(policy.id));
+        const monthlyRes = calculateInsuranceMonthlyReserve(policy);
+        const typeIcon = policy.policyType === 'health' ? 'medical' : policy.policyType === 'vehicle' ? 'vehicle' : policy.policyType === 'life' ? 'shield' : 'record';
+        return `<article class="card insurance-card ${isPaid ? 'is-paid-card' : ''} ${policy.isStarter ? 'is-starter' : ''}">
+          <div class="card-top">
+            <div class="asset-title">
+              <span class="bill-icon">${iconSvg(typeIcon)}</span>
+              <div>
+                <div class="badge-row">
+                  <span class="type-badge">${escapeHtml(insuranceTypeLabel(policy.policyType))}</span>
+                  <span class="paid-pill ${isPaid ? 'is-paid' : 'is-unpaid'}">${escapeHtml(t(isPaid ? 'statusPaid' : 'statusUnpaid'))}</span>
+                  ${starterBadge(policy)}
+                </div>
+                <h3>${escapeHtml(itemDisplayName(policy))}</h3>
+                ${policy.insurer ? `<p class="card-subtitle">${escapeHtml(policy.insurer)}</p>` : ''}
+              </div>
+            </div>
+            ${itemActionButtons('insurances', policy.id, 'edit-insurance')}
           </div>
-        </article>`).join('') || `<p class="muted">${escapeHtml(t('noHistory'))}</p>`}
+
+          <div class="insurance-meta-row">
+            ${renderRenewalPill(policy.renewalDate)}
+            ${policy.renewalDate ? `<small class="muted">${escapeHtml(t('insRenewalDate'))}: ${escapeHtml(policy.renewalDate)}</small>` : ''}
+          </div>
+
+          <div class="insurance-stats-grid">
+            <div class="valuation-stat">
+              <span>${escapeHtml(t('insSumAssured'))}</span>
+              <strong class="money">${formatINR(policy.sumAssured)}</strong>
+            </div>
+            <div class="valuation-stat">
+              <span>${escapeHtml(t('insPremiumLabel'))}</span>
+              <strong class="money">${formatINR(policy.premiumAmount)}</strong>
+              <small>${escapeHtml(billingCycleLabel(policy.billingCycle))}</small>
+            </div>
+            <div class="valuation-stat">
+              <span>${escapeHtml(t('insMonthlyReserve'))}</span>
+              <strong class="money is-positive">${formatINR(monthlyRes)}</strong>
+              <small>${escapeHtml(t('perMonthShort'))}</small>
+            </div>
+          </div>
+
+          ${policy.notes ? `<p class="card-subtitle bill-note">${escapeHtml(policy.notes)}</p>` : ''}
+
+          ${state.viewerRole === 'self' ? `
+            <div class="mark-paid-row">
+              <button type="button" class="button ${isPaid ? 'button-quiet' : 'button-primary'} compact-action mark-paid-btn" data-action="toggle-insurance-paid" data-id="${escapeHtml(policy.id)}">
+                ${isPaid ? `${iconSvg('undo')} ${escapeHtml(t('undoPaidBtn'))}` : `${iconSvg('checkCircle')} ${escapeHtml(t('markReservePaidBtn'))} (${formatINR(monthlyRes)})`}
+              </button>
+            </div>
+          ` : ''}
+          ${accessFooter('insurances', policy)}
+        </article>`;
+      }).join('') : emptyState()}
+    </div>
+  </section>`;
+}
+
+function renderDailyExpensesTab(totals) {
+  const expenses = totals.dailyExpenses || [];
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const bucketOptions = totals.buckets.map(b => `<option value="${escapeHtml(b.id)}">${escapeHtml(itemDisplayName(b))}</option>`).join('');
+  const bucketMap = new Map(totals.buckets.map(b => [String(b.id), itemDisplayName(b)]));
+
+  return `<section class="section-block section-card">
+    <div class="section-title-row">
+      <div>
+        <p class="eyebrow">${escapeHtml(t('smallExpenses'))} · ${escapeHtml(formatMonthLabel(totals.monthKey, state.language || 'en'))}</p>
+        <h2>${escapeHtml(t('smallExpenses'))}</h2>
+        <p class="muted">${escapeHtml(t('smallExpensesHelp'))}</p>
       </div>
-    </section>`;
+      <strong class="money preview-amount">${formatINR(totals.dailyExpensesTotal)}</strong>
+    </div>
+    ${state.viewerRole === 'self' ? `
+      <form class="quick-add expense-quick-add" data-form="small-expense">
+        <label class="field-group"><span>${escapeHtml(t('expenseName'))}</span><input class="input" name="name" required placeholder="${escapeHtml(t('expenseName'))}" /></label>
+        <label class="field-group"><span>${escapeHtml(t('expenseAmount'))}</span><input class="input money-input" name="amount" type="number" min="1" step="1" inputmode="numeric" required placeholder="0" /></label>
+        <label class="field-group"><span>${escapeHtml(t('expenseCategory'))}</span><select class="input" name="categoryId"><option value="">${escapeHtml(t('expenseCategoryOther'))}</option>${bucketOptions}</select></label>
+        <label class="field-group"><span>${escapeHtml(t('expenseDate'))}</span><input class="input" name="date" type="date" value="${escapeHtml(todayIso)}" required /></label>
+        <button class="button button-primary expense-add-btn" type="submit">＋ ${escapeHtml(t('addExpense'))}</button>
+      </form>
+    ` : ''}
+    <div class="expense-list">
+      ${expenses.length ? expenses.map(expense => {
+        const catLabel = expense.categoryId ? (bucketMap.get(String(expense.categoryId)) || t('expenseCategoryOther')) : t('expenseCategoryOther');
+        const label = expense.nameKey ? t(expense.nameKey) : (expense.title || expense.name || '');
+        return `<article class="expense-tx-row">
+          <span class="receipt-icon">${iconSvg('record')}</span>
+          <div class="expense-tx-copy">
+            <strong>${escapeHtml(label)}</strong>
+            <div class="badge-row">
+              <span class="category-chip">${escapeHtml(catLabel)}</span>
+              ${expense.date ? `<small class="muted">${escapeHtml(expense.date)}</small>` : ''}
+            </div>
+          </div>
+          <strong class="money expense-tx-amount">−${formatINR(expense.amount)}</strong>
+          ${state.viewerRole === 'self' ? itemActionButtons('transactions', expense.id, 'edit-expense') : ''}
+        </article>`;
+      }).join('') : emptyState()}
+    </div>
+  </section>`;
+}
+
+function renderMonthlyHistoryTab(totals) {
+  const activeMonthLabel = formatMonthLabel(totals.monthKey, state.language || 'en');
+  const bucketMap = new Map(totals.buckets.map(b => [String(b.id), itemDisplayName(b)]));
+  const categoryBreakdown = Object.entries(totals.categoryTotals || {})
+    .map(([catId, amount]) => ({
+      label: catId === 'uncategorized' ? t('expenseCategoryOther') : (bucketMap.get(catId) || t('expenseCategoryOther')),
+      amount
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  const archived = (state.monthlyHistory || []).filter(canViewerSee);
+
+  return `<section class="section-block">
+    ${monthCloseReminderHtml()}
+    <article class="section-card live-month-card">
+      <div class="section-title-row">
+        <div>
+          <div class="badge-row">
+            <span class="equity-pill is-free">${escapeHtml(t('historyLiveBadge'))}</span>
+          </div>
+          <h2>${escapeHtml(activeMonthLabel)}</h2>
+          <p class="muted">${escapeHtml(t('historyLiveSub'))}</p>
+        </div>
+        <button class="button button-primary compact-action nowrap-action" type="button" data-action="open-monthly-report" data-month-key="${escapeHtml(totals.monthKey)}">
+          ${iconSvg('share')} ${escapeHtml(t('closeAndShareBtn'))}
+        </button>
+      </div>
+
+      <div class="history-live-grid">
+        <div class="profile-stat-box">
+          <span>${escapeHtml(t('monthlyInflow'))}</span>
+          <strong class="money is-positive">${formatINR(totals.monthlyInflow)}</strong>
+        </div>
+        <div class="profile-stat-box">
+          <span>${escapeHtml(t('historyEmisPaid'))}</span>
+          <strong class="money">${formatINR(totals.paidEmisTotal)}</strong>
+          <small>${escapeHtml(t('historyScheduledSub', { amount: formatINR(totals.monthlyEmi) }))}</small>
+        </div>
+        <div class="profile-stat-box">
+          <span>${escapeHtml(t('historyBillsPaid'))}</span>
+          <strong class="money">${formatINR(totals.paidBillsTotal)}</strong>
+          <small>${escapeHtml(t('historyBudgetSub', { amount: formatINR(totals.fixedBills) }))}</small>
+        </div>
+        <div class="profile-stat-box">
+          <span>${escapeHtml(t('historyInsurancesPaid'))}</span>
+          <strong class="money">${formatINR(totals.paidInsurancesTotal)}</strong>
+          <small>${escapeHtml(t('historyReserveSub', { amount: formatINR(totals.monthlyInsuranceReserve) }))}</small>
+        </div>
+        <div class="profile-stat-box">
+          <span>${escapeHtml(t('smallExpenses'))}</span>
+          <strong class="money">${formatINR(totals.dailyExpensesTotal)}</strong>
+        </div>
+        <div class="profile-stat-box">
+          <span>${escapeHtml(t('netSaved'))}</span>
+          <strong class="money ${totals.netSaved < 0 ? 'is-negative' : 'is-positive'}">${formatINR(totals.netSaved)}</strong>
+          <small>${totals.savingsRate.toFixed(1)}%</small>
+        </div>
+      </div>
+
+      ${categoryBreakdown.length ? `
+        <div class="history-cat-row">
+          <span class="muted">${escapeHtml(t('historyDailyBreakdown'))}:</span>
+          ${categoryBreakdown.map(c => `<span class="category-chip">${escapeHtml(c.label)}: <strong class="money">${formatINR(c.amount)}</strong></span>`).join('')}
+        </div>
+      ` : ''}
+    </article>
+
+    <div class="section-card archived-history-section">
+      <div class="section-title-row">
+        <div>
+          <p class="eyebrow">${escapeHtml(t('monthlyHistory'))}</p>
+          <h2>${escapeHtml(t('historyArchivedTitle'))}</h2>
+        </div>
+      </div>
+      <div class="history-grid">
+        ${archived.length ? archived.map(item => {
+          const monthTitle = item.monthKey ? formatMonthLabel(item.monthKey, state.language || 'en') : item.month;
+          const totalOut = item.totalOutflow ?? ((Number(item.emisPaid) || 0) + (Number(item.billsPaid) || 0) + (Number(item.insurancesPaid) || 0) + (Number(item.dailyExpenses) || 0));
+          return `<article class="history-card">
+            <div class="history-heading">
+              <h3>${escapeHtml(monthTitle)}</h3>
+              <div class="card-icon-actions">
+                ${item.monthKey ? `<button class="button button-quiet compact-action" type="button" data-action="open-monthly-report" data-month-key="${escapeHtml(item.monthKey)}" data-archived="1">${iconSvg('share')} ${escapeHtml(t('reportShareShort'))}</button>` : ''}
+                ${state.viewerRole === 'self' ? `<button class="icon-button icon-button-danger" type="button" data-action="delete-item" data-collection="monthlyHistory" data-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(t('delete'))}">${iconSvg('trash')}</button>` : ''}
+              </div>
+            </div>
+            <div class="history-values">
+              ${item.income !== undefined ? `<span>${escapeHtml(t('monthlyInflow'))}<b class="money is-positive">${formatINR(item.income)}</b></span>` : ''}
+              ${item.emisPaid !== undefined ? `<span>${escapeHtml(t('historyEmisPaid'))}<b class="money">${formatINR(item.emisPaid)}</b></span>` : ''}
+              ${item.billsPaid !== undefined ? `<span>${escapeHtml(t('historyBillsPaid'))}<b class="money">${formatINR(item.billsPaid)}</b></span>` : ''}
+              ${item.insurancesPaid !== undefined ? `<span>${escapeHtml(t('historyInsurancesPaid'))}<b class="money">${formatINR(item.insurancesPaid)}</b></span>` : ''}
+              ${item.dailyExpenses !== undefined ? `<span>${escapeHtml(t('smallExpenses'))}<b class="money">${formatINR(item.dailyExpenses)}</b></span>` : ''}
+              ${item.tenantRentPlusLight !== undefined && item.income === undefined ? `<span>${escapeHtml(t('tenantRentLight'))}<b class="money">${formatINR(item.tenantRentPlusLight)}</b></span>` : ''}
+              ${item.homeLightBill !== undefined && item.billsPaid === undefined ? `<span>${escapeHtml(t('homeLightBill'))}<b class="money">${formatINR(item.homeLightBill)}</b></span>` : ''}
+              ${item.homeGasBill !== undefined && item.billsPaid === undefined ? `<span>${escapeHtml(t('homeGasBill'))}<b class="money">${formatINR(item.homeGasBill)}</b></span>` : ''}
+              ${totalOut > 0 && item.income !== undefined ? `<span>${escapeHtml(t('reportTotalOutflow'))}<b class="money">${formatINR(totalOut)}</b></span>` : ''}
+              <span>${escapeHtml(t('netSaved'))}<b class="money ${Number(item.netSaved) < 0 ? 'is-negative' : 'is-positive'}">${formatINR(item.netSaved)}</b></span>
+              ${item.netWorth !== undefined ? `<span>${escapeHtml(t('netWorth'))}<b class="money">${formatINR(item.netWorth)}</b></span>` : ''}
+            </div>
+          </article>`;
+        }).join('') : `<p class="muted">${escapeHtml(t('noHistory'))}</p>`}
+      </div>
+    </div>
+  </section>`;
+}
+
+function renderBills(context = {}) {
+  const totals = getTotals();
+  const activeTab = ['fixed', 'insurances', 'expenses', 'history'].includes(context.billsTab)
+    ? context.billsTab
+    : 'fixed';
+
+  const tabs = [
+    ['fixed', 'tabFixedBills', 'bills'],
+    ['insurances', 'tabInsurances', 'shield'],
+    ['expenses', 'tabDailyExpenses', 'record'],
+    ['history', 'tabMonthlyHistory', 'calendar']
+  ];
+
+  const tabContent = activeTab === 'insurances'
+    ? renderInsurancesTab(totals)
+    : activeTab === 'expenses'
+      ? renderDailyExpensesTab(totals)
+      : activeTab === 'history'
+        ? renderMonthlyHistoryTab(totals)
+        : renderBillsFixedTab(totals);
+
+  return `${heading('navBills', 'billsTitle', 'billsIntro', '')}
+    ${helperTipHtml('bills', 'tipBills', context)}
+    <section class="bill-summary bill-summary-live">
+      ${amountCard('monthlyInflow', totals.monthlyInflow)}
+      ${amountCard('reportTotalOutflow', totals.actualOutflow, t('overviewOutflowSub', { outflow: formatINR(totals.actualOutflow), planned: formatINR(totals.plannedOutflow) }))}
+      ${amountCard('insMonthlyReserve', totals.monthlyInsuranceReserve)}
+      ${amountCard('netSaved', totals.netSaved, `${totals.savingsRate.toFixed(1)}%`, totals.netSaved < 0 ? 'metric-negative' : 'metric-green')}
+    </section>
+
+    <nav class="bills-subnav" role="tablist" aria-label="${escapeHtml(t('navBills'))}">
+      ${tabs.map(([id, labelKey, icon]) => `
+        <button type="button" role="tab" aria-selected="${activeTab === id}" class="bills-subtab ${activeTab === id ? 'is-active' : ''}" data-bills-tab="${id}">
+          ${iconSvg(icon)} <span>${escapeHtml(t(labelKey))}</span>
+        </button>
+      `).join('')}
+    </nav>
+
+    <div class="bills-tabpanel" role="tabpanel">${tabContent}</div>`;
+}
+
+export function renderMonthlyReportHtml({ monthKey, summary, buckets = [], archivedEntry = null, isArchivedView = false }) {
+  const monthLabel = formatMonthLabel(monthKey, state.language || 'en');
+  const income = archivedEntry ? (Number(archivedEntry.income) || 0) : summary.monthlyInflow;
+  const emisPaid = archivedEntry ? (Number(archivedEntry.emisPaid) || 0) : summary.paidEmisTotal;
+  const billsPaid = archivedEntry ? (Number(archivedEntry.billsPaid) || 0) : summary.paidBillsTotal;
+  const insurancesPaid = archivedEntry ? (Number(archivedEntry.insurancesPaid) || 0) : summary.paidInsurancesTotal;
+  const dailyExpenses = archivedEntry ? (Number(archivedEntry.dailyExpenses) || 0) : summary.dailyExpensesTotal;
+  const totalOutflow = archivedEntry ? (Number(archivedEntry.totalOutflow) || (emisPaid + billsPaid + insurancesPaid + dailyExpenses)) : summary.actualOutflow;
+  const netSaved = archivedEntry ? (Number(archivedEntry.netSaved) || 0) : summary.netSaved;
+  const netWorth = archivedEntry ? (Number(archivedEntry.netWorth) || 0) : summary.netWorth;
+
+  const bucketMap = new Map(buckets.map(b => [String(b.id), itemDisplayName(b)]));
+  const categories = archivedEntry && Array.isArray(archivedEntry.categories)
+    ? archivedEntry.categories
+    : Object.entries(summary.categoryTotals || {}).map(([catId, amount]) => ({
+        label: catId === 'uncategorized' ? t('expenseCategoryOther') : (bucketMap.get(catId) || t('expenseCategoryOther')),
+        amount
+      })).sort((a, b) => b.amount - a.amount);
+
+  return `<div class="dialog-body report-dialog-body">
+    <div class="dialog-head no-print">
+      <div>
+        <p class="eyebrow">${escapeHtml(t('appName'))}</p>
+        <h2>${escapeHtml(t('reportTitle', { month: monthLabel }))}</h2>
+      </div>
+      <button class="icon-button" type="button" data-action="close-dialog" aria-label="${escapeHtml(t('cancel'))}">×</button>
+    </div>
+
+    <div class="statement-sheet" id="printableStatement">
+      <div class="statement-brand-row">
+        <div>
+          <p class="eyebrow">${escapeHtml(t('appName'))}</p>
+          <h3>${escapeHtml(t('reportTitle', { month: monthLabel }))}</h3>
+          ${state.profile?.fullName ? `<small class="muted">${escapeHtml(state.profile.fullName)}${state.profile?.city ? ` · ${escapeHtml(state.profile.city)}` : ''}</small>` : ''}
+        </div>
+        <span class="equity-pill is-free">${escapeHtml(monthKey)}</span>
+      </div>
+
+      <div class="statement-rows">
+        <div class="statement-row"><span>${escapeHtml(t('monthlyInflow'))}</span><strong class="money is-positive">+${formatINR(income)}</strong></div>
+        <div class="statement-row"><span>${escapeHtml(t('historyEmisPaid'))}</span><strong class="money">−${formatINR(emisPaid)}</strong></div>
+        <div class="statement-row"><span>${escapeHtml(t('historyBillsPaid'))}</span><strong class="money">−${formatINR(billsPaid)}</strong></div>
+        <div class="statement-row"><span>${escapeHtml(t('historyInsurancesPaid'))}</span><strong class="money">−${formatINR(insurancesPaid)}</strong></div>
+        <div class="statement-row"><span>${escapeHtml(t('smallExpenses'))}</span><strong class="money">−${formatINR(dailyExpenses)}</strong></div>
+        <div class="statement-row statement-total"><span>${escapeHtml(t('reportTotalOutflow'))}</span><strong class="money">${formatINR(totalOutflow)}</strong></div>
+        <div class="statement-row statement-highlight"><span>${escapeHtml(t('netSaved'))}</span><strong class="money ${netSaved < 0 ? 'is-negative' : 'is-positive'}">${formatINR(netSaved)}</strong></div>
+        <div class="statement-row"><span>${escapeHtml(t('netWorth'))}</span><strong class="money">${formatINR(netWorth)}</strong></div>
+      </div>
+
+      ${categories.length ? `
+        <div class="statement-categories">
+          <h4>${escapeHtml(t('historyDailyBreakdown'))}</h4>
+          ${categories.map(c => `<div class="statement-cat-item"><span>${escapeHtml(c.label)}</span><strong class="money">${formatINR(c.amount)}</strong></div>`).join('')}
+        </div>
+      ` : ''}
+    </div>
+
+    <div class="report-share-row no-print">
+      <button type="button" class="button button-primary" data-action="share-monthly-report" data-month-key="${escapeHtml(monthKey)}">${iconSvg('share')} ${escapeHtml(t('reportShareBtn'))}</button>
+      <button type="button" class="button button-quiet" data-action="copy-monthly-report" data-month-key="${escapeHtml(monthKey)}">${iconSvg('copy')} ${escapeHtml(t('reportCopyBtn'))}</button>
+      <button type="button" class="button button-quiet" data-action="print-monthly-report">${iconSvg('printer')} ${escapeHtml(t('reportPrintBtn'))}</button>
+    </div>
+
+    ${!isArchivedView && state.viewerRole === 'self' ? `
+      <form class="report-archive-form no-print" data-form="archive-month">
+        <input type="hidden" name="monthKey" value="${escapeHtml(monthKey)}" />
+        <label class="check-row compact-check-row">
+          <span>${escapeHtml(t('reportClearExpensesOption'))}</span>
+          <input type="checkbox" name="clearExpenses" id="clearExpensesCheckbox" />
+        </label>
+        <div class="dialog-actions">
+          <button class="button button-quiet" type="button" data-action="close-dialog">${escapeHtml(t('cancel'))}</button>
+          <button class="button button-primary" type="submit">${iconSvg('check')} ${escapeHtml(t('reportArchiveBtn'))}</button>
+        </div>
+      </form>
+    ` : `
+      <div class="dialog-actions no-print">
+        <button class="button button-quiet" type="button" data-action="close-dialog">${escapeHtml(t('closeModal'))}</button>
+      </div>
+    `}
+  </div>`;
 }
 
 function renderGroceryChecklist(bucket) {

@@ -1,4 +1,12 @@
-import { calculateFoir, formatPayoffDate, normalizeLoan, simulateAmortization } from './finance.js';
+import {
+  calculateFoir,
+  formatPayoffDate,
+  getAssetCurrentValue,
+  getMonthKey,
+  normalizeLoan,
+  simulateAmortization,
+  summarizeMonthLedger
+} from './finance.js';
 import { state } from './state.js';
 import { t as translate } from './i18n.js';
 
@@ -45,12 +53,18 @@ const ICONS = {
   chevronRight: '<path d="m9 18 6-6-6-6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
   check: '<path d="m20 6-11 11-5-5"/>',
+  checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   sparkles: '<path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3z"/>',
   upload: '<path d="M12 15V3m0 0-4 4m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>',
   sheet: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
   smartphone: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 18h.01"/>',
   send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
   refresh: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+  undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  printer: '<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff: '<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/>',
   fingerprint: '<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>',
@@ -77,6 +91,7 @@ export function formatINR(value) {
 export function assetTypeLabel(assetType = 'real_estate') {
   const map = {
     real_estate: 'assetTypeRealEstate',
+    vehicle: 'assetTypeVehicle',
     fd_rd: 'assetTypeFdRd',
     equity: 'assetTypeEquity',
     gold: 'assetTypeGold',
@@ -84,6 +99,44 @@ export function assetTypeLabel(assetType = 'real_estate') {
     other: 'assetTypeOther'
   };
   return translate(map[assetType] || 'assetTypeOther');
+}
+
+export function propertySubtypeLabel(subtype = 'house') {
+  const map = {
+    house: 'propSubtypeHouse',
+    plot: 'propSubtypePlot',
+    house_plot: 'propSubtypeHousePlot',
+    flat: 'propSubtypeFlat'
+  };
+  return translate(map[subtype] || 'propSubtypeHouse');
+}
+
+export function vehicleTypeLabel(vtype = 'bike') {
+  const map = {
+    bike: 'vehicleTypeBike',
+    car: 'vehicleTypeCar',
+    scooter: 'vehicleTypeScooter'
+  };
+  return translate(map[vtype] || 'vehicleTypeBike');
+}
+
+export function insuranceTypeLabel(policyType = 'health') {
+  const map = {
+    health: 'insTypeHealth',
+    life: 'insTypeLife',
+    vehicle: 'insTypeVehicle',
+    other: 'insTypeOther'
+  };
+  return translate(map[policyType] || 'insTypeOther');
+}
+
+export function billingCycleLabel(cycle = 'annual') {
+  const map = {
+    monthly: 'cycleMonthly',
+    quarterly: 'cycleQuarterly',
+    annual: 'cycleAnnual'
+  };
+  return translate(map[cycle] || 'cycleAnnual');
 }
 
 export function loanTypeLabel(loanType = 'reducing') {
@@ -126,7 +179,7 @@ export function visibleItems(collection) {
 }
 
 export function itemDisplayName(item) {
-  return item?.nameKey ? translate(item.nameKey) : item?.name || item?.title || item?.personName || '';
+  return item?.nameKey ? translate(item.nameKey) : item?.name || item?.policyName || item?.title || item?.personName || '';
 }
 
 export function sharingLabel(item, t) {
@@ -139,35 +192,62 @@ export function sharingLabel(item, t) {
   return labels.join(' · ') || t('onlyMe');
 }
 
-export function getTotals(viewerFiltered = true) {
+export function getTotals(viewerFiltered = true, monthKey = getMonthKey()) {
   const incomes = viewerFiltered ? visibleItems('incomes') : state.incomes;
   const properties = viewerFiltered ? visibleItems('properties') : state.properties;
   const loans = viewerFiltered ? visibleItems('loans') : state.loans;
   const buckets = viewerFiltered ? visibleItems('buckets') : state.buckets;
-  const smallExpenses = viewerFiltered ? state.smallExpenses.filter(canViewerSee) : state.smallExpenses;
-  const monthlyInflow = incomes.reduce((total, income) => total + monthlyIncome(income), 0);
-  const monthlyEmi = loans.reduce((total, loan) => total + (Number(normalizeLoan(loan).monthlyEmi) || 0), 0);
+  const insurances = viewerFiltered ? visibleItems('insurances') : (state.insurances || []);
+  const transactions = viewerFiltered ? visibleItems('transactions') : (state.transactions || []);
+
   const totalDebt = loans.reduce((total, loan) => total + normalizeLoan(loan).outstandingBalance, 0);
   const totalFutureInterest = loans.reduce((total, loan) => {
     const sim = simulateAmortization(loan);
     return sim.neverPaysOff ? total : total + sim.totalInterest;
   }, 0);
-  const fixedBills = buckets.reduce((total, bucket) => total + (Number(bucket.amount) || 0), 0);
-  const smallTotal = smallExpenses.reduce((total, expense) => total + (Number(expense.amount) || 0), 0);
-  const propertyValue = properties.reduce((total, property) => total + (Number(property.value) || 0), 0);
+
+  const propertyValue = properties.reduce((total, property) => total + getAssetCurrentValue(property, state.loans), 0);
   const principalLent = incomes.filter(income => income.type === 'lending').reduce((total, income) => total + (Number(income.principal) || 0), 0);
-  const householdBills = fixedBills + smallTotal;
   const combinedAssets = propertyValue + principalLent;
   const netWorth = combinedAssets - totalDebt;
-  const foir = calculateFoir(monthlyEmi, monthlyInflow);
+
+  const monthSummary = summarizeMonthLedger({
+    monthKey,
+    incomes,
+    loans,
+    buckets,
+    insurances,
+    transactions,
+    netWorth
+  });
+
+  const foir = calculateFoir(monthSummary.scheduledEmisTotal, monthSummary.monthlyInflow);
+  const dailyExpenses = transactions
+    .filter(tx => tx.monthKey === monthKey && tx.kind === 'expense')
+    .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
   return {
-    monthlyInflow,
-    monthlyEmi,
-    fixedBills,
-    smallTotal,
-    householdBills,
-    afterEmis: monthlyInflow - monthlyEmi,
-    netSaved: monthlyInflow - monthlyEmi - householdBills,
+    monthKey,
+    monthlyInflow: monthSummary.monthlyInflow,
+    monthlyEmi: monthSummary.scheduledEmisTotal,
+    fixedBills: monthSummary.fixedBillsBudget,
+    monthlyInsuranceReserve: monthSummary.monthlyInsuranceReserve,
+    smallTotal: monthSummary.dailyExpensesTotal,
+    householdBills: monthSummary.fixedBillsBudget + monthSummary.monthlyInsuranceReserve + monthSummary.dailyExpensesTotal,
+    paidEmisTotal: monthSummary.paidEmisTotal,
+    paidBillsTotal: monthSummary.paidBillsTotal,
+    paidInsurancesTotal: monthSummary.paidInsurancesTotal,
+    dailyExpensesTotal: monthSummary.dailyExpensesTotal,
+    actualOutflow: monthSummary.actualOutflow,
+    plannedOutflow: monthSummary.plannedOutflow,
+    afterEmis: monthSummary.monthlyInflow - monthSummary.paidEmisTotal,
+    netSaved: monthSummary.netSaved,
+    savingsRate: monthSummary.savingsRate,
+    paidBillIds: monthSummary.paidBillIds,
+    paidInsuranceIds: monthSummary.paidInsuranceIds,
+    paidEmiIds: monthSummary.paidEmiIds,
+    categoryTotals: monthSummary.categoryTotals,
+    monthSummary,
     propertyValue,
     principalLent,
     combinedAssets,
@@ -175,11 +255,14 @@ export function getTotals(viewerFiltered = true) {
     totalFutureInterest,
     netWorth,
     foir,
-    smallExpenses,
+    dailyExpenses,
+    smallExpenses: dailyExpenses,
     incomes,
     properties,
     loans,
-    buckets
+    buckets,
+    insurances,
+    transactions
   };
 }
 

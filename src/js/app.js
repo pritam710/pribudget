@@ -1,4 +1,13 @@
-import { escapeHtml, formatINR, getTotals, iconSvg, itemAccess, itemDisplayName, monthlyIncome } from './access.js';
+import {
+  assetTypeLabel,
+  escapeHtml,
+  formatINR,
+  getTotals,
+  iconSvg,
+  itemAccess,
+  itemDisplayName,
+  monthlyIncome
+} from './access.js';
 import {
   buildLedgerCsvExport,
   clearGeminiApiKey,
@@ -28,10 +37,18 @@ import {
 } from './db.js';
 import {
   applyOneEmiPayment,
+  archiveMonthRecord,
   calculateAutoEmi,
+  calculateInsuranceMonthlyReserve,
+  calculatePropertyValuation,
+  calculateVehicleValuation,
   estimateEffectiveAprFromFlat,
+  formatMonthLabel,
+  getAssetCurrentValue,
+  getMonthKey,
   normalizeLoan,
-  simulatePrepayment
+  simulatePrepayment,
+  summarizeMonthLedger
 } from './finance.js';
 import { setLanguage, t, translateDom } from './i18n.js';
 import { renderLegalDialog } from './legal.js';
@@ -41,6 +58,7 @@ import {
   renderAiMessagesHtml,
   renderApp,
   renderGuideDialogHtml,
+  renderMonthlyReportHtml,
   renderScheduleRowsHtml,
   renderSimulatorResultsHtml
 } from './render.js';
@@ -67,7 +85,16 @@ import {
   verifyBiometricForScope,
   verifyPinForScope
 } from './security.js';
-import { createPrivateStarterState, DEFAULT_STATE, hydrateState, normalizeProfile, state, stateSnapshot } from './state.js';
+import {
+  createPrivateStarterState,
+  DEFAULT_STATE,
+  hydrateState,
+  normalizeAsset,
+  normalizeInsurance,
+  normalizeProfile,
+  state,
+  stateSnapshot
+} from './state.js';
 
 const dialog = document.getElementById('appDialog');
 const dialogContent = document.getElementById('dialogContent');
@@ -83,6 +110,8 @@ const biometricUnlockBtn = document.getElementById('biometricUnlockBtn');
 const biometricDivider = document.getElementById('biometricDivider');
 
 const VALID_PAGES = ['overview', 'incomes', 'assets', 'loans', 'bills', 'profile', 'settings'];
+const VALID_BILLS_TABS = ['fixed', 'insurances', 'expenses', 'history'];
+let activeBillsTab = 'fixed';
 let activeDialog = null;
 let accessDraft = null;
 let toastTimeout;
@@ -117,6 +146,7 @@ const cloud = { configured: isCloudConfigured(), status: 'local', user: null, de
 
 const ASSET_ICON_MAP = {
   real_estate: 'home',
+  vehicle: 'vehicle',
   fd_rd: 'bank',
   equity: 'chart',
   gold: 'gold',
@@ -152,7 +182,8 @@ function renderContext() {
     simStateMap: loanSimState,
     pwaHint: getPwaHint(),
     biometricSupported,
-    dismissedTips: getDismissedTips(getPinScope())
+    dismissedTips: getDismissedTips(getPinScope()),
+    billsTab: activeBillsTab
   };
 }
 
@@ -192,25 +223,40 @@ function getBiometricErrorMessage(error, isUnlock = false) {
   return t(isUnlock ? 'biometricVerifyErr' : 'biometricErrGeneric', { error: errName });
 }
 
-function pageHashUrl(page) {
+function pageHashUrl(page, billsTab = activeBillsTab) {
   const safePage = VALID_PAGES.includes(page) ? page : 'overview';
+  if (safePage === 'bills' && VALID_BILLS_TABS.includes(billsTab) && billsTab !== 'fixed') {
+    return `${location.pathname}${location.search}#bills/${billsTab}`;
+  }
   return `${location.pathname}${location.search}#${safePage}`;
 }
 
-function parseHashPage() {
+function parseHashRoute() {
   const raw = location.hash.replace(/^#/, '').trim().toLowerCase();
-  return VALID_PAGES.includes(raw) ? raw : null;
+  if (!raw) return null;
+  const [pagePart, subPart] = raw.split('/');
+  if (!VALID_PAGES.includes(pagePart)) return null;
+  if (pagePart === 'bills') {
+    const billsTab = VALID_BILLS_TABS.includes(subPart) ? subPart : 'fixed';
+    return { page: 'bills', billsTab };
+  }
+  return { page: pagePart, billsTab: activeBillsTab };
+}
+
+function parseHashPage() {
+  return parseHashRoute()?.page || null;
 }
 
 function initHistoryState() {
   if (hasInitializedHistory) return;
-  const fromHash = parseHashPage();
-  const initialPage = fromHash || (VALID_PAGES.includes(state.activePage) ? state.activePage : 'overview');
+  const route = parseHashRoute();
+  const initialPage = route?.page || (VALID_PAGES.includes(state.activePage) ? state.activePage : 'overview');
+  if (route?.page === 'bills') activeBillsTab = route.billsTab;
   if (initialPage === 'overview') {
-    history.replaceState({ page: 'overview', modal: null }, '', pageHashUrl('overview'));
+    history.replaceState({ page: 'overview', billsTab: activeBillsTab, modal: null }, '', pageHashUrl('overview'));
   } else {
-    history.replaceState({ page: 'overview', modal: null }, '', pageHashUrl('overview'));
-    history.pushState({ page: initialPage, modal: null }, '', pageHashUrl(initialPage));
+    history.replaceState({ page: 'overview', billsTab: 'fixed', modal: null }, '', pageHashUrl('overview', 'fixed'));
+    history.pushState({ page: initialPage, billsTab: activeBillsTab, modal: null }, '', pageHashUrl(initialPage, activeBillsTab));
   }
   state.activePage = initialPage;
   hasInitializedHistory = true;
@@ -219,14 +265,18 @@ function initHistoryState() {
 function pushModalHistory(modalName) {
   if (!hasInitializedHistory || isHandlingPopstate) return;
   if (history.state?.modal === modalName) return;
-  history.pushState({ page: state.activePage || 'overview', modal: modalName }, '', pageHashUrl(state.activePage || 'overview'));
+  history.pushState(
+    { page: state.activePage || 'overview', billsTab: activeBillsTab, modal: modalName },
+    '',
+    pageHashUrl(state.activePage || 'overview', activeBillsTab)
+  );
 }
 
 function popModalHistoryIfActive(modalName, navigateTo = null) {
   if (!hasInitializedHistory) return false;
   if (navigateTo) {
     if (history.state?.modal === modalName) {
-      history.replaceState({ page: navigateTo, modal: null }, '', pageHashUrl(navigateTo));
+      history.replaceState({ page: navigateTo, billsTab: activeBillsTab, modal: null }, '', pageHashUrl(navigateTo, activeBillsTab));
     }
     return false;
   }
@@ -400,10 +450,13 @@ function drawDialog() {
   const { type } = activeDialog;
   if (type === 'income') dialogContent.innerHTML = renderIncomeDialog(activeDialog.item);
   else if (type === 'property') dialogContent.innerHTML = renderPropertyDialog(activeDialog.item);
+  else if (type === 'review-value') dialogContent.innerHTML = renderReviewValueDialog(activeDialog.item);
   else if (type === 'loan') dialogContent.innerHTML = renderLoanDialog(activeDialog.item);
   else if (type === 'bill') dialogContent.innerHTML = renderBillDialog(activeDialog.item);
+  else if (type === 'insurance') dialogContent.innerHTML = renderInsuranceDialog(activeDialog.item);
   else if (type === 'expense') dialogContent.innerHTML = renderExpenseDialog(activeDialog.item);
   else if (type === 'part-payment') dialogContent.innerHTML = renderPartPaymentDialog(activeDialog.item);
+  else if (type === 'monthly-report') dialogContent.innerHTML = renderMonthlyReportDialog(activeDialog.monthKey, activeDialog.isArchivedView);
   else if (type === 'confirm-delete') dialogContent.innerHTML = renderConfirmDeleteDialog();
   else if (type === 'confirm-restore') dialogContent.innerHTML = renderConfirmRestoreDialog();
   else if (type === 'access') dialogContent.innerHTML = renderAccessDialog();
@@ -446,14 +499,31 @@ function renderIncomeDialog(existing = null) {
 
 function renderPropertyDialog(existing = null) {
   const isEdit = Boolean(existing);
+  const currentYear = new Date().getFullYear();
   const assetType = existing?.assetType || 'real_estate';
   const nameVal = existing ? itemDisplayName(existing) : '';
   const noteVal = existing ? (existing.noteKey ? t(existing.noteKey) : existing.note || '') : '';
+  const subtype = existing?.propertySubtype || 'house';
+  const locality = existing?.locality || (!isEdit ? (state.profile?.city || '') : '');
+  const areaSqft = Number(existing?.areaSqft) || 0;
+  const purchaseYear = Number(existing?.purchaseYear) || currentYear;
+  const purchasePrice = Number(existing?.purchasePrice) || 0;
+  const appreciationRate = Number.isFinite(Number(existing?.appreciationRate)) ? Number(existing.appreciationRate) : 7;
+  const manualOverride = (existing?.manualValueOverride !== null && existing?.manualValueOverride !== undefined && existing?.manualValueOverride !== '')
+    ? Number(existing.manualValueOverride)
+    : '';
+  const linkedLoanId = existing?.linkedLoanId ? String(existing.linkedLoanId) : '';
+  const vehicleType = existing?.vehicleType || 'bike';
+  const modelName = existing?.modelName || '';
+
+  const loanOptions = state.loans.map(l => `<option value="${escapeHtml(l.id)}" ${linkedLoanId === String(l.id) ? 'selected' : ''}>${escapeHtml(itemDisplayName(l))} (${formatINR(normalizeLoan(l).outstandingBalance)})</option>`).join('');
+
   return dialogShell(t(isEdit ? 'editProperty' : 'addProperty'), `
     <input type="hidden" name="id" value="${escapeHtml(existing?.id ?? '')}" />
     <div class="field-grid">
       <label class="field-group"><span>${escapeHtml(t('assetType'))}</span><select class="input" name="assetType" id="assetTypeSelect">
         <option value="real_estate" ${assetType === 'real_estate' ? 'selected' : ''}>${escapeHtml(t('assetTypeRealEstate'))}</option>
+        <option value="vehicle" ${assetType === 'vehicle' ? 'selected' : ''}>${escapeHtml(t('assetTypeVehicle'))}</option>
         <option value="fd_rd" ${assetType === 'fd_rd' ? 'selected' : ''}>${escapeHtml(t('assetTypeFdRd'))}</option>
         <option value="equity" ${assetType === 'equity' ? 'selected' : ''}>${escapeHtml(t('assetTypeEquity'))}</option>
         <option value="gold" ${assetType === 'gold' ? 'selected' : ''}>${escapeHtml(t('assetTypeGold'))}</option>
@@ -464,6 +534,7 @@ function renderPropertyDialog(existing = null) {
         <option value="home" ${existing?.icon === 'home' ? 'selected' : ''}>${escapeHtml(t('seedFamilyHome'))}</option>
         <option value="building" ${existing?.icon === 'building' ? 'selected' : ''}>${escapeHtml(t('seedRentedProperty'))}</option>
         <option value="land" ${existing?.icon === 'land' ? 'selected' : ''}>${escapeHtml(t('assetTypeRealEstate'))}</option>
+        <option value="vehicle" ${existing?.icon === 'vehicle' ? 'selected' : ''}>${escapeHtml(t('assetTypeVehicle'))}</option>
         <option value="bank" ${existing?.icon === 'bank' ? 'selected' : ''}>${escapeHtml(t('assetTypeFdRd'))}</option>
         <option value="chart" ${existing?.icon === 'chart' ? 'selected' : ''}>${escapeHtml(t('assetTypeEquity'))}</option>
         <option value="gold" ${existing?.icon === 'gold' ? 'selected' : ''}>${escapeHtml(t('assetTypeGold'))}</option>
@@ -472,9 +543,110 @@ function renderPropertyDialog(existing = null) {
       </select></label>
     </div>
     <label class="field-group"><span>${escapeHtml(t('name'))}</span><input class="input" name="name" required value="${escapeHtml(nameVal)}" placeholder="${escapeHtml(t('name'))}" /></label>
-    <label class="field-group"><span>${escapeHtml(t('propertyValue'))}</span><input class="input" name="value" type="number" min="0" step="1" inputmode="numeric" required value="${Number(existing?.value) || 0}" /></label>
+
+    <div class="asset-type-fields ${assetType === 'real_estate' ? '' : 'hidden'}" data-asset-fields="real_estate">
+      <div class="field-grid">
+        <label class="field-group"><span>${escapeHtml(t('propSubtypeLabel'))}</span><select class="input" name="propertySubtype">
+          <option value="house" ${subtype === 'house' ? 'selected' : ''}>${escapeHtml(t('propSubtypeHouse'))}</option>
+          <option value="plot" ${subtype === 'plot' ? 'selected' : ''}>${escapeHtml(t('propSubtypePlot'))}</option>
+          <option value="house_plot" ${subtype === 'house_plot' ? 'selected' : ''}>${escapeHtml(t('propSubtypeHousePlot'))}</option>
+          <option value="flat" ${subtype === 'flat' ? 'selected' : ''}>${escapeHtml(t('propSubtypeFlat'))}</option>
+        </select></label>
+        <label class="field-group"><span>${escapeHtml(t('propLocalityLabel'))}</span><input class="input" name="locality" maxlength="100" value="${escapeHtml(locality)}" placeholder="${escapeHtml(state.profile?.city || t('profileCityPlaceholder'))}" /></label>
+      </div>
+      <div class="field-grid">
+        <label class="field-group"><span>${escapeHtml(t('propAreaSqftLabel'))}</span><input class="input" name="areaSqft" type="number" min="0" step="1" inputmode="numeric" value="${areaSqft}" /></label>
+        <label class="field-group"><span>${escapeHtml(t('assetPurchaseYearLabel'))}</span><input class="input" name="purchaseYearRE" type="number" min="1950" max="${currentYear + 1}" step="1" inputmode="numeric" value="${purchaseYear}" /></label>
+      </div>
+      <div class="field-grid">
+        <label class="field-group"><span>${escapeHtml(t('assetPurchasePriceLabel'))}</span><input class="input money-input" name="purchasePriceRE" type="number" min="0" step="1" inputmode="numeric" value="${purchasePrice}" /></label>
+        <label class="field-group"><span>${escapeHtml(t('propAppreciationRateLabel'))}</span><input class="input money-input" name="appreciationRate" type="number" min="-50" max="50" step="0.1" inputmode="decimal" value="${appreciationRate}" /></label>
+      </div>
+      <label class="field-group"><span>${escapeHtml(t('propLinkedLoanLabel'))}</span><select class="input" name="linkedLoanId">
+        <option value="">${escapeHtml(t('propNoLinkedLoan'))}</option>
+        ${loanOptions}
+      </select></label>
+      <label class="field-group"><span>${escapeHtml(t('assetManualOverrideLabel'))}<small>${escapeHtml(t('assetManualOverrideHint'))}</small></span><input class="input money-input" name="manualValueOverrideRE" type="number" min="0" step="1" inputmode="numeric" value="${manualOverride}" placeholder="${escapeHtml(t('assetAutoFormulaPlaceholder'))}" /></label>
+    </div>
+
+    <div class="asset-type-fields ${assetType === 'vehicle' ? '' : 'hidden'}" data-asset-fields="vehicle">
+      <div class="field-grid">
+        <label class="field-group"><span>${escapeHtml(t('vehicleTypeLabel'))}</span><select class="input" name="vehicleType">
+          <option value="bike" ${vehicleType === 'bike' ? 'selected' : ''}>${escapeHtml(t('vehicleTypeBike'))}</option>
+          <option value="car" ${vehicleType === 'car' ? 'selected' : ''}>${escapeHtml(t('vehicleTypeCar'))}</option>
+          <option value="scooter" ${vehicleType === 'scooter' ? 'selected' : ''}>${escapeHtml(t('vehicleTypeScooter'))}</option>
+        </select></label>
+        <label class="field-group"><span>${escapeHtml(t('vehicleModelLabel'))}</span><input class="input" name="modelName" maxlength="100" value="${escapeHtml(modelName)}" placeholder="${escapeHtml(t('vehicleModelPlaceholder'))}" /></label>
+      </div>
+      <div class="field-grid">
+        <label class="field-group"><span>${escapeHtml(t('assetPurchaseYearLabel'))}</span><input class="input" name="purchaseYearVeh" type="number" min="1980" max="${currentYear + 1}" step="1" inputmode="numeric" value="${purchaseYear}" /></label>
+        <label class="field-group"><span>${escapeHtml(t('assetPurchasePriceLabel'))}</span><input class="input money-input" name="purchasePriceVeh" type="number" min="0" step="1" inputmode="numeric" value="${purchasePrice}" /></label>
+      </div>
+      <label class="field-group"><span>${escapeHtml(t('assetManualOverrideLabel'))}<small>${escapeHtml(t('vehicleDepFormulaHint'))}</small></span><input class="input money-input" name="manualValueOverrideVeh" type="number" min="0" step="1" inputmode="numeric" value="${manualOverride}" placeholder="${escapeHtml(t('assetAutoFormulaPlaceholder'))}" /></label>
+    </div>
+
+    <div class="asset-type-fields ${assetType !== 'real_estate' && assetType !== 'vehicle' ? '' : 'hidden'}" data-asset-fields="simple">
+      <label class="field-group"><span>${escapeHtml(t('propertyValue'))}</span><input class="input" name="value" type="number" min="0" step="1" inputmode="numeric" value="${Number(existing?.value) || 0}" /></label>
+    </div>
+
     <label class="field-group"><span>${escapeHtml(t('notesLabel'))}</span><input class="input" name="note" maxlength="200" value="${escapeHtml(noteVal)}" /></label>
   `, 'property');
+}
+
+function renderReviewValueDialog(existing) {
+  if (!existing) return '';
+  const isVehicle = existing.assetType === 'vehicle';
+  const linkedLoan = !isVehicle && existing.linkedLoanId
+    ? state.loans.find(l => String(l.id) === String(existing.linkedLoanId)) || null
+    : null;
+  const val = isVehicle
+    ? calculateVehicleValuation(existing, new Date().getFullYear())
+    : calculatePropertyValuation(existing, new Date().getFullYear(), linkedLoan);
+  const overrideVal = val.hasManualOverride ? val.currentValue : '';
+  const pct = isVehicle ? val.depreciationPercent : val.appreciationPercent;
+  const pctSign = pct > 0 ? '+' : '';
+
+  return `<div class="dialog-body">
+    <div class="dialog-head">
+      <div>
+        <p class="eyebrow">${escapeHtml(assetTypeLabel(existing.assetType))}</p>
+        <h2>${escapeHtml(t('assetReviewValueTitle'))}</h2>
+      </div>
+      <button class="icon-button" type="button" data-action="close-dialog" aria-label="${escapeHtml(t('cancel'))}">×</button>
+    </div>
+
+    <div class="review-breakdown-box">
+      <h3>${escapeHtml(itemDisplayName(existing))}</h3>
+      <div class="statement-rows">
+        <div class="statement-row"><span>${escapeHtml(t('assetPurchasePriceLabel'))}</span><strong class="money">${formatINR(val.purchasePrice)}</strong></div>
+        <div class="statement-row"><span>${escapeHtml(t('assetPurchaseYearLabel'))}</span><strong class="money">${val.purchaseYear} (${val.yearsOwned}y)</strong></div>
+        ${isVehicle ? `
+          <div class="statement-row"><span>${escapeHtml(t('vehicleDepCurveLabel'))}</span><strong class="money is-negative">${pctSign}${pct.toFixed(1)}%</strong></div>
+          <div class="statement-row"><span>${escapeHtml(t('assetAutoEstimateLabel'))}</span><strong class="money">${formatINR(val.estimatedValue)}</strong></div>
+          <div class="statement-row"><span>${escapeHtml(t('vehicleFloorLabel'))}</span><strong class="money">${formatINR(val.floorValue)}</strong></div>
+        ` : `
+          <div class="statement-row"><span>${escapeHtml(t('propAppreciationRateLabel'))}</span><strong class="money is-positive">${val.appreciationRate}% p.a. (${pctSign}${pct.toFixed(1)}%)</strong></div>
+          <div class="statement-row"><span>${escapeHtml(t('assetAutoEstimateLabel'))}</span><strong class="money">${formatINR(val.estimatedValue)}</strong></div>
+          <div class="statement-row"><span>${escapeHtml(t('assetLinkedLoanBalanceLabel'))}</span><strong class="money">${val.isLoanFree ? escapeHtml(t('assetLoanFree')) : formatINR(val.linkedLoanBalance)}</strong></div>
+          <div class="statement-row statement-highlight"><span>${escapeHtml(t('assetNetEquityLabel'))}</span><strong class="money ${val.netEquity < 0 ? 'is-negative' : 'is-positive'}">${formatINR(val.netEquity)}</strong></div>
+        `}
+      </div>
+    </div>
+
+    <p class="helper-tip-inline">${iconSvg('sparkles')} <span>${escapeHtml(t('assetAiHookNote'))}</span></p>
+
+    <form class="dialog-form" data-form="review-value">
+      <input type="hidden" name="id" value="${escapeHtml(existing.id)}" />
+      <label class="field-group">
+        <span>${escapeHtml(t('assetUpdateMarketEstimateLabel'))}<small>${escapeHtml(t('assetManualOverrideHint'))}</small></span>
+        <input class="input money-input" name="manualValueOverride" type="number" min="0" step="1" inputmode="numeric" value="${overrideVal}" placeholder="${val.estimatedValue}" />
+      </label>
+      <div class="dialog-actions">
+        ${val.hasManualOverride ? `<button class="button button-quiet" type="button" data-action="reset-auto-value" data-id="${escapeHtml(existing.id)}">${escapeHtml(t('assetUseAutoBtn'))}</button>` : `<button class="button button-quiet" type="button" data-action="close-dialog">${escapeHtml(t('cancel'))}</button>`}
+        <button class="button button-primary" type="submit">${escapeHtml(t('save'))}</button>
+      </div>
+    </form>
+  </div>`;
 }
 
 function renderLoanDialog(existing = null) {
@@ -574,12 +746,64 @@ function renderBillDialog(existing = null) {
   `, 'bill');
 }
 
-function renderExpenseDialog(existing = null) {
+function renderInsuranceDialog(existing = null) {
+  const isEdit = Boolean(existing);
   const nameVal = existing ? itemDisplayName(existing) : '';
+  const policyType = existing?.policyType || 'health';
+  const billingCycle = existing?.billingCycle || 'annual';
+  return dialogShell(t(isEdit ? 'editInsurance' : 'addInsurance'), `
+    <input type="hidden" name="id" value="${escapeHtml(existing?.id ?? '')}" />
+    <div class="field-grid">
+      <label class="field-group"><span>${escapeHtml(t('insPolicyNameLabel'))}</span><input class="input" name="policyName" required maxlength="100" value="${escapeHtml(nameVal)}" placeholder="${escapeHtml(t('insPolicyNameLabel'))}" /></label>
+      <label class="field-group"><span>${escapeHtml(t('insInsurerLabel'))}</span><input class="input" name="insurer" maxlength="100" value="${escapeHtml(existing?.insurer || '')}" placeholder="${escapeHtml(t('insInsurerPlaceholder'))}" /></label>
+    </div>
+    <div class="field-grid">
+      <label class="field-group"><span>${escapeHtml(t('insPolicyTypeLabel'))}</span><select class="input" name="policyType">
+        <option value="health" ${policyType === 'health' ? 'selected' : ''}>${escapeHtml(t('insTypeHealth'))}</option>
+        <option value="life" ${policyType === 'life' ? 'selected' : ''}>${escapeHtml(t('insTypeLife'))}</option>
+        <option value="vehicle" ${policyType === 'vehicle' ? 'selected' : ''}>${escapeHtml(t('insTypeVehicle'))}</option>
+        <option value="other" ${policyType === 'other' ? 'selected' : ''}>${escapeHtml(t('insTypeOther'))}</option>
+      </select></label>
+      <label class="field-group"><span>${escapeHtml(t('insBillingCycleLabel'))}</span><select class="input" name="billingCycle">
+        <option value="monthly" ${billingCycle === 'monthly' ? 'selected' : ''}>${escapeHtml(t('cycleMonthly'))}</option>
+        <option value="quarterly" ${billingCycle === 'quarterly' ? 'selected' : ''}>${escapeHtml(t('cycleQuarterly'))}</option>
+        <option value="annual" ${billingCycle === 'annual' ? 'selected' : ''}>${escapeHtml(t('cycleAnnual'))}</option>
+      </select></label>
+    </div>
+    <div class="field-grid">
+      <label class="field-group"><span>${escapeHtml(t('insSumAssured'))}</span><input class="input money-input" name="sumAssured" type="number" min="0" step="1" inputmode="numeric" value="${Number(existing?.sumAssured) || 0}" /></label>
+      <label class="field-group"><span>${escapeHtml(t('insPremiumLabel'))}</span><input class="input money-input" name="premiumAmount" type="number" min="0" step="1" inputmode="numeric" required value="${Number(existing?.premiumAmount) || 0}" /></label>
+    </div>
+    <label class="field-group"><span>${escapeHtml(t('insRenewalDate'))}</span><input class="input" name="renewalDate" type="date" value="${escapeHtml(existing?.renewalDate || '')}" /></label>
+    <label class="field-group"><span>${escapeHtml(t('notesLabel'))}</span><input class="input" name="notes" maxlength="200" value="${escapeHtml(existing?.notes || '')}" /></label>
+  `, 'insurance');
+}
+
+function renderMonthlyReportDialog(monthKey = getMonthKey(), isArchivedView = false) {
+  const archivedEntry = (state.monthlyHistory || []).find(item => item.monthKey === monthKey) || null;
+  const totals = getTotals(true, monthKey);
+  return renderMonthlyReportHtml({
+    monthKey,
+    summary: totals.monthSummary,
+    buckets: totals.buckets,
+    archivedEntry: isArchivedView ? archivedEntry : null,
+    isArchivedView: Boolean(isArchivedView && archivedEntry)
+  });
+}
+
+function renderExpenseDialog(existing = null) {
+  const nameVal = existing ? (existing.nameKey ? t(existing.nameKey) : (existing.title || existing.name || '')) : '';
+  const selectedCat = existing?.categoryId ? String(existing.categoryId) : '';
+  const dateVal = existing?.date || new Date().toISOString().slice(0, 10);
+  const bucketOptions = state.buckets.map(b => `<option value="${escapeHtml(b.id)}" ${selectedCat === String(b.id) ? 'selected' : ''}>${escapeHtml(itemDisplayName(b))}</option>`).join('');
   return dialogShell(t('editExpense'), `
     <input type="hidden" name="id" value="${escapeHtml(existing?.id ?? '')}" />
     <label class="field-group"><span>${escapeHtml(t('expenseName'))}</span><input class="input" name="name" required value="${escapeHtml(nameVal)}" /></label>
-    <label class="field-group"><span>${escapeHtml(t('expenseAmount'))}</span><input class="input money-input" name="amount" type="number" min="0" step="1" inputmode="numeric" required value="${Number(existing?.amount) || 0}" /></label>
+    <div class="field-grid">
+      <label class="field-group"><span>${escapeHtml(t('expenseAmount'))}</span><input class="input money-input" name="amount" type="number" min="1" step="1" inputmode="numeric" required value="${Number(existing?.amount) || 0}" /></label>
+      <label class="field-group"><span>${escapeHtml(t('expenseDate'))}</span><input class="input" name="date" type="date" required value="${escapeHtml(dateVal)}" /></label>
+    </div>
+    <label class="field-group"><span>${escapeHtml(t('expenseCategory'))}</span><select class="input" name="categoryId"><option value="">${escapeHtml(t('expenseCategoryOther'))}</option>${bucketOptions}</select></label>
   `, 'expense-edit');
 }
 
@@ -738,6 +962,7 @@ function setAmount(collection, id, field, rawValue) {
       return;
     }
     item[field] = amount;
+    if (amount > 0 && item.isStarter) item.isStarter = false;
   }
   if (collection === 'incomes' && item.type === 'rental') {
     item.monthlyAmount = (Number(item.baseRent) || 0) + (Number(item.tenantLightBill) || 0);
@@ -759,24 +984,38 @@ function requestDeleteItem(collection, id) {
 }
 
 function executeDelete(collection, id) {
+  const sharedLists = [
+    ...(state.incomes || []),
+    ...(state.properties || []),
+    ...(state.loans || []),
+    ...(state.shortLoans || []),
+    ...(state.buckets || []),
+    ...(state.insurances || []),
+    ...(state.transactions || [])
+  ];
   if (collection === 'groups') {
     state.groups = state.groups.filter(group => group.id !== id);
     state.members.forEach(person => { person.groupIds = (person.groupIds || []).filter(groupId => groupId !== id); });
-    [...state.incomes, ...state.properties, ...state.loans, ...state.shortLoans, ...state.buckets, ...state.smallExpenses].forEach(item => {
+    sharedLists.forEach(item => {
       const access = itemAccess(item);
       item.sharedWith = { private: access.private, groups: access.groups.filter(groupId => groupId !== id), members: [...access.members] };
     });
     if (state.viewerRole === id) state.viewerRole = 'self';
   } else if (collection === 'members') {
     state.members = state.members.filter(member => member.id !== id);
-    [...state.incomes, ...state.properties, ...state.loans, ...state.shortLoans, ...state.buckets, ...state.smallExpenses].forEach(item => {
+    sharedLists.forEach(item => {
       const access = itemAccess(item);
       item.sharedWith = { private: access.private, groups: [...access.groups], members: access.members.filter(memberId => memberId !== id) };
     });
     if (state.viewerRole === id) state.viewerRole = 'self';
   } else {
     state[collection] = (state[collection] || []).filter(item => String(item.id) !== String(id));
-    if (collection === 'loans') loanSimState.delete(String(id));
+    if (collection === 'loans') {
+      loanSimState.delete(String(id));
+      state.properties.forEach(asset => {
+        if (String(asset.linkedLoanId) === String(id)) asset.linkedLoanId = null;
+      });
+    }
   }
   closeDialog();
   persist();
@@ -802,7 +1041,7 @@ function saveIncomeForm(form) {
     const existing = findItem('incomes', existingId);
     if (existing) {
       delete existing.nameKey;
-      Object.assign(existing, { name, type, principal, baseRent, tenantLightBill, monthlyAmount, notes });
+      Object.assign(existing, { name, type, principal, baseRent, tenantLightBill, monthlyAmount, notes, isStarter: false });
     }
     closeDialog();
     persist();
@@ -811,7 +1050,7 @@ function saveIncomeForm(form) {
   }
 
   const id = Date.now();
-  state.incomes.unshift({ id, name, type, principal, baseRent, tenantLightBill, monthlyAmount, notes, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+  state.incomes.unshift({ id, name, type, principal, baseRent, tenantLightBill, monthlyAmount, notes, isStarter: false, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
   closeDialog();
   persist();
   showToast(t('savedToast'));
@@ -824,14 +1063,40 @@ function savePropertyForm(form) {
   const icon = String(values.get('icon') || ASSET_ICON_MAP[assetType] || 'home');
   const name = String(values.get('name') || '').trim();
   const note = String(values.get('note') || '').trim();
-  const value = Math.max(0, Number(values.get('value')) || 0);
+
+  const rawAsset = { assetType, icon, name, note, isStarter: false };
+  if (assetType === 'real_estate') {
+    rawAsset.propertySubtype = String(values.get('propertySubtype') || 'house');
+    rawAsset.locality = String(values.get('locality') || '').trim();
+    rawAsset.areaSqft = Math.max(0, Number(values.get('areaSqft')) || 0);
+    rawAsset.purchaseYear = Number(values.get('purchaseYearRE')) || new Date().getFullYear();
+    rawAsset.purchasePrice = Math.max(0, Number(values.get('purchasePriceRE')) || 0);
+    rawAsset.appreciationRate = Number.isFinite(Number(values.get('appreciationRate'))) ? Number(values.get('appreciationRate')) : 7;
+    const linkedRaw = String(values.get('linkedLoanId') || '').trim();
+    rawAsset.linkedLoanId = linkedRaw || null;
+    const overrideRaw = String(values.get('manualValueOverrideRE') || '').trim();
+    rawAsset.manualValueOverride = overrideRaw === '' ? null : Math.max(0, Number(overrideRaw) || 0);
+    rawAsset.value = getAssetCurrentValue(rawAsset, state.loans);
+  } else if (assetType === 'vehicle') {
+    rawAsset.vehicleType = String(values.get('vehicleType') || 'bike');
+    rawAsset.modelName = String(values.get('modelName') || '').trim();
+    rawAsset.purchaseYear = Number(values.get('purchaseYearVeh')) || new Date().getFullYear();
+    rawAsset.purchasePrice = Math.max(0, Number(values.get('purchasePriceVeh')) || 0);
+    const overrideRaw = String(values.get('manualValueOverrideVeh') || '').trim();
+    rawAsset.manualValueOverride = overrideRaw === '' ? null : Math.max(0, Number(overrideRaw) || 0);
+    rawAsset.value = getAssetCurrentValue(rawAsset, state.loans);
+  } else {
+    rawAsset.value = Math.max(0, Number(values.get('value')) || 0);
+  }
+
+  const normalized = normalizeAsset(rawAsset, state.loans);
 
   if (existingId) {
     const existing = findItem('properties', existingId);
     if (existing) {
       delete existing.nameKey;
       delete existing.noteKey;
-      Object.assign(existing, { assetType, icon, name, note, value });
+      Object.assign(existing, normalized, { id: existing.id, sharedWith: existing.sharedWith });
     }
     closeDialog();
     persist();
@@ -840,7 +1105,20 @@ function savePropertyForm(form) {
   }
 
   const id = Date.now();
-  state.properties.unshift({ id, assetType, icon, name, note, value, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+  state.properties.unshift({ ...normalized, id, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+  closeDialog();
+  persist();
+  showToast(t('savedToast'));
+}
+
+function saveReviewValueForm(form) {
+  const values = new FormData(form);
+  const existing = findItem('properties', values.get('id'));
+  if (!existing) return;
+  const rawOverride = String(values.get('manualValueOverride') || '').trim();
+  existing.manualValueOverride = rawOverride === '' ? null : Math.max(0, Math.round(Number(rawOverride) || 0));
+  existing.isStarter = false;
+  existing.value = getAssetCurrentValue(existing, state.loans);
   closeDialog();
   persist();
   showToast(t('savedToast'));
@@ -874,7 +1152,8 @@ function saveLoanForm(form) {
     manualEmi,
     monthlyEmi,
     startDate: String(values.get('startDate') || '').trim(),
-    notes: String(values.get('notes') || '').trim()
+    notes: String(values.get('notes') || '').trim(),
+    isStarter: false
   };
 
   if (existingId) {
@@ -923,16 +1202,75 @@ function saveBillForm(form) {
   showToast(t('savedToast'));
 }
 
-function saveExpenseEditForm(form) {
+function saveInsuranceForm(form) {
   const values = new FormData(form);
-  const existing = findItem('smallExpenses', values.get('id'));
-  if (!existing) return;
-  delete existing.nameKey;
-  existing.name = String(values.get('name') || '').trim();
-  existing.amount = Math.max(0, Number(values.get('amount')) || 0);
+  const existingId = String(values.get('id') || '').trim();
+  const payload = normalizeInsurance({
+    policyName: String(values.get('policyName') || '').trim(),
+    insurer: String(values.get('insurer') || '').trim(),
+    policyType: String(values.get('policyType') || 'health'),
+    billingCycle: String(values.get('billingCycle') || 'annual'),
+    sumAssured: Math.max(0, Number(values.get('sumAssured')) || 0),
+    premiumAmount: Math.max(0, Number(values.get('premiumAmount')) || 0),
+    renewalDate: String(values.get('renewalDate') || '').trim(),
+    notes: String(values.get('notes') || '').trim(),
+    isStarter: false
+  });
+  state.insurances = Array.isArray(state.insurances) ? state.insurances : [];
+
+  if (existingId) {
+    const existing = findItem('insurances', existingId);
+    if (existing) {
+      delete existing.nameKey;
+      Object.assign(existing, payload, { id: existing.id, sharedWith: existing.sharedWith });
+    }
+    closeDialog();
+    persist();
+    showToast(t('savedToast'));
+    return;
+  }
+
+  const id = Date.now();
+  state.insurances.unshift({ ...payload, id, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
   closeDialog();
   persist();
   showToast(t('savedToast'));
+}
+
+function saveExpenseEditForm(form) {
+  const values = new FormData(form);
+  const existing = findItem('transactions', values.get('id'));
+  if (!existing) return;
+  delete existing.nameKey;
+  const title = String(values.get('name') || '').trim();
+  const amount = Math.max(1, Math.round(Number(values.get('amount')) || 0));
+  const dateStr = String(values.get('date') || '').trim() || new Date().toISOString().slice(0, 10);
+  const rawCat = String(values.get('categoryId') || '').trim();
+  existing.title = title;
+  existing.amount = amount;
+  existing.date = dateStr;
+  existing.monthKey = getMonthKey(dateStr);
+  existing.categoryId = rawCat ? (Number.isNaN(Number(rawCat)) ? rawCat : Number(rawCat)) : null;
+  closeDialog();
+  persist();
+  showToast(t('savedToast'));
+}
+
+function saveArchiveMonthForm(form) {
+  const values = new FormData(form);
+  const monthKey = String(values.get('monthKey') || getMonthKey());
+  const clearExpenses = Boolean(form.elements.clearExpenses?.checked);
+  const totals = getTotals(false, monthKey);
+  const result = archiveMonthRecord(state.monthlyHistory, totals.monthSummary, state.buckets, {
+    clearExpenses,
+    transactions: state.transactions
+  });
+  state.monthlyHistory = result.history;
+  state.transactions = result.transactions;
+  if (state.reminderDismissedMonth === monthKey) state.reminderDismissedMonth = '';
+  closeDialog();
+  persist();
+  showToast(t(clearExpenses ? 'reportArchivedClearedToast' : 'reportArchivedToast', { month: formatMonthLabel(monthKey, state.language || 'en') }));
 }
 
 function savePartPaymentForm(form) {
@@ -1098,10 +1436,13 @@ function handleFormSubmit(form) {
   }
   if (formType === 'income') return saveIncomeForm(form);
   if (formType === 'property') return savePropertyForm(form);
+  if (formType === 'review-value') return saveReviewValueForm(form);
   if (formType === 'loan') return saveLoanForm(form);
   if (formType === 'bill') return saveBillForm(form);
+  if (formType === 'insurance') return saveInsuranceForm(form);
   if (formType === 'expense-edit') return saveExpenseEditForm(form);
   if (formType === 'part-payment') return savePartPaymentForm(form);
+  if (formType === 'archive-month') return saveArchiveMonthForm(form);
   if (formType === 'pin-enable' || formType === 'pin-change') return handlePinForm(formType, form);
 
   const values = new FormData(form);
@@ -1119,8 +1460,24 @@ function handleFormSubmit(form) {
     form.reset(); persist(); return;
   }
   if (formType === 'small-expense') {
-    state.smallExpenses.unshift({ id: Date.now(), name: String(values.get('name') || '').trim(), amount: Math.max(0, Number(values.get('amount')) || 0), sharedWith: { private: false, groups: ['grp_family'], members: [] } });
-    form.reset(); persist(); return;
+    const title = String(values.get('name') || '').trim();
+    const amount = Math.max(1, Math.round(Number(values.get('amount')) || 0));
+    const dateStr = String(values.get('date') || '').trim() || new Date().toISOString().slice(0, 10);
+    const rawCat = String(values.get('categoryId') || '').trim();
+    const categoryId = rawCat ? (Number.isNaN(Number(rawCat)) ? rawCat : Number(rawCat)) : null;
+    state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
+    state.transactions.unshift({
+      id: `tx_exp_${Date.now()}`,
+      monthKey: getMonthKey(dateStr),
+      kind: 'expense',
+      linkedId: null,
+      categoryId,
+      title,
+      amount,
+      date: dateStr,
+      sharedWith: { private: false, groups: ['grp_family'], members: [] }
+    });
+    form.reset(); persist(); showToast(t('savedToast')); return;
   }
   if (formType === 'grocery-item') {
     const groceries = state.buckets.find(bucket => bucket.householdKey === 'groceries');
@@ -1145,18 +1502,11 @@ function handleFormSubmit(form) {
   }
   if (formType === 'history') {
     const totals = getTotals(false);
-    const rental = state.incomes.find(income => income.type === 'rental');
-    const light = state.buckets.find(bucket => bucket.householdKey === 'electricity');
-    const gas = state.buckets.find(bucket => bucket.householdKey === 'gas');
-    state.monthlyHistory.unshift({
-      id: Date.now(),
-      month: String(values.get('month') || '').trim() || formatDateLabel(),
-      tenantRentPlusLight: rental ? monthlyIncome(rental) : 0,
-      homeLightBill: light?.amount || 0,
-      homeGasBill: gas?.amount || 0,
-      netSaved: totals.netSaved,
-      sharedWith: { private: false, groups: ['grp_family'], members: [] }
+    const result = archiveMonthRecord(state.monthlyHistory, totals.monthSummary, state.buckets, {
+      clearExpenses: false,
+      transactions: state.transactions
     });
+    state.monthlyHistory = result.history;
     persist();
   }
 }
@@ -1203,20 +1553,111 @@ function refresh() {
 }
 
 function setPage(page, options = {}) {
-  const { push = true, replace = false } = options;
+  const { push = true, replace = false, billsTab = null } = options;
   const targetPage = VALID_PAGES.includes(page) ? page : 'overview';
   const prevPage = state.activePage;
+  const prevBillsTab = activeBillsTab;
+  if (targetPage === 'bills' && billsTab && VALID_BILLS_TABS.includes(billsTab)) {
+    activeBillsTab = billsTab;
+  }
   state.activePage = targetPage;
+  const changed = targetPage !== prevPage || (targetPage === 'bills' && activeBillsTab !== prevBillsTab);
   if (hasInitializedHistory && !isHandlingPopstate) {
     if (replace) {
-      history.replaceState({ page: targetPage, modal: null }, '', pageHashUrl(targetPage));
-    } else if (push && targetPage !== prevPage) {
-      history.pushState({ page: targetPage, modal: null }, '', pageHashUrl(targetPage));
+      history.replaceState({ page: targetPage, billsTab: activeBillsTab, modal: null }, '', pageHashUrl(targetPage, activeBillsTab));
+    } else if (push && changed) {
+      history.pushState({ page: targetPage, billsTab: activeBillsTab, modal: null }, '', pageHashUrl(targetPage, activeBillsTab));
     }
   }
   persist();
   document.getElementById('appContent')?.focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function setBillsTab(tab, options = {}) {
+  const safeTab = VALID_BILLS_TABS.includes(tab) ? tab : 'fixed';
+  setPage('bills', { ...options, billsTab: safeTab });
+}
+
+function togglePaidTransaction(kind, linkedId, title, amount, categoryId = null) {
+  const mk = getMonthKey();
+  state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
+  const existingIdx = state.transactions.findIndex(
+    tx => tx.monthKey === mk && tx.kind === kind && String(tx.linkedId) === String(linkedId)
+  );
+  if (existingIdx >= 0) {
+    state.transactions.splice(existingIdx, 1);
+    persist();
+    showToast(t('markedUnpaidToast'));
+    return;
+  }
+  state.transactions.unshift({
+    id: `tx_${kind}_${linkedId}_${Date.now()}`,
+    monthKey: mk,
+    kind,
+    linkedId,
+    categoryId,
+    title,
+    amount: Math.max(0, Math.round(Number(amount) || 0)),
+    date: new Date().toISOString().slice(0, 10),
+    sharedWith: { private: false, groups: ['grp_family'], members: [] }
+  });
+  persist();
+  showToast(t('markedPaidToast'));
+}
+
+function buildMonthlyReportText(monthKey = getMonthKey()) {
+  const archived = (state.monthlyHistory || []).find(item => item.monthKey === monthKey && activeDialog?.isArchivedView) || null;
+  const totals = getTotals(true, monthKey);
+  const label = formatMonthLabel(monthKey, state.language || 'en');
+  const income = archived ? (Number(archived.income) || 0) : totals.monthlyInflow;
+  const emisPaid = archived ? (Number(archived.emisPaid) || 0) : totals.paidEmisTotal;
+  const billsPaid = archived ? (Number(archived.billsPaid) || 0) : totals.paidBillsTotal;
+  const insPaid = archived ? (Number(archived.insurancesPaid) || 0) : totals.paidInsurancesTotal;
+  const daily = archived ? (Number(archived.dailyExpenses) || 0) : totals.dailyExpensesTotal;
+  const out = archived ? (Number(archived.totalOutflow) || (emisPaid + billsPaid + insPaid + daily)) : totals.actualOutflow;
+  const saved = archived ? (Number(archived.netSaved) || 0) : totals.netSaved;
+  const nw = archived ? (Number(archived.netWorth) || 0) : totals.netWorth;
+
+  const lines = [
+    `${t('appName')} — ${t('reportTitle', { month: label })}`,
+    '--------------------------------',
+    `${t('monthlyInflow')}: ${formatINR(income)}`,
+    `${t('historyEmisPaid')}: ${formatINR(emisPaid)}`,
+    `${t('historyBillsPaid')}: ${formatINR(billsPaid)}`,
+    `${t('historyInsurancesPaid')}: ${formatINR(insPaid)}`,
+    `${t('smallExpenses')}: ${formatINR(daily)}`,
+    `${t('reportTotalOutflow')}: ${formatINR(out)}`,
+    `${t('netSaved')}: ${formatINR(saved)}`,
+    `${t('netWorth')}: ${formatINR(nw)}`
+  ];
+  return lines.join('\n');
+}
+
+async function shareMonthlyReport(monthKey = getMonthKey()) {
+  const text = buildMonthlyReportText(monthKey);
+  const title = `${t('appName')} · ${formatMonthLabel(monthKey, state.language || 'en')}`;
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title, text });
+      return;
+    } catch (error) {
+      if (error?.name === 'AbortError') return;
+    }
+  }
+  const waUrl = `https://wa.me/?text=${encodeURIComponent(text)}`;
+  window.open(waUrl, '_blank', 'noopener,noreferrer');
+  showToast(t('reportWhatsappOpenedToast'));
+}
+
+async function copyMonthlyReport(monthKey = getMonthKey()) {
+  const text = buildMonthlyReportText(monthKey);
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(t('reportCopiedToast'));
+  } catch {
+    showToast(t('reportCopyFailedToast'), true);
+  }
 }
 
 function setLanguagePreference(language) {
@@ -1260,11 +1701,51 @@ function handleAction(action, target) {
   if (action === 'edit-income') return openDialog('income', { item: findItem('incomes', target.dataset.id) });
   if (action === 'add-property') return openDialog('property');
   if (action === 'edit-property') return openDialog('property', { item: findItem('properties', target.dataset.id) });
+  if (action === 'review-value') return openDialog('review-value', { item: findItem('properties', target.dataset.id) });
+  if (action === 'reset-auto-value') {
+    const asset = findItem('properties', target.dataset.id);
+    if (asset) {
+      asset.manualValueOverride = null;
+      asset.value = getAssetCurrentValue(asset, state.loans);
+      closeDialog();
+      persist();
+      showToast(t('savedToast'));
+    }
+    return;
+  }
   if (action === 'add-loan') return openDialog('loan');
   if (action === 'edit-loan') return openDialog('loan', { item: findItem('loans', target.dataset.id) });
   if (action === 'add-bill') return openDialog('bill');
   if (action === 'edit-bill') return openDialog('bill', { item: findItem('buckets', target.dataset.id) });
-  if (action === 'edit-expense') return openDialog('expense', { item: findItem('smallExpenses', target.dataset.id) });
+  if (action === 'add-insurance') return openDialog('insurance');
+  if (action === 'edit-insurance') return openDialog('insurance', { item: findItem('insurances', target.dataset.id) });
+  if (action === 'edit-expense') return openDialog('expense', { item: findItem('transactions', target.dataset.id) });
+  if (action === 'toggle-bill-paid') {
+    const bill = findItem('buckets', target.dataset.id);
+    if (bill) togglePaidTransaction('bill', bill.id, itemDisplayName(bill), bill.amount, bill.id);
+    return;
+  }
+  if (action === 'toggle-insurance-paid') {
+    const policy = findItem('insurances', target.dataset.id);
+    if (policy) {
+      const reserve = calculateInsuranceMonthlyReserve(policy);
+      togglePaidTransaction('insurance', policy.id, itemDisplayName(policy), reserve, null);
+    }
+    return;
+  }
+  if (action === 'open-monthly-report') {
+    const mk = target.dataset.monthKey || getMonthKey();
+    const isArchivedView = target.dataset.archived === '1';
+    return openDialog('monthly-report', { monthKey: mk, isArchivedView });
+  }
+  if (action === 'share-monthly-report') return shareMonthlyReport(target.dataset.monthKey || getMonthKey());
+  if (action === 'copy-monthly-report') return copyMonthlyReport(target.dataset.monthKey || getMonthKey());
+  if (action === 'print-monthly-report') { window.print(); return; }
+  if (action === 'dismiss-month-reminder') {
+    state.reminderDismissedMonth = String(target.dataset.monthKey || '');
+    persist();
+    return;
+  }
   if (action === 'part-payment') return openDialog('part-payment', { item: findItem('loans', target.dataset.id) });
   if (action === 'close-dialog') return closeDialog();
   if (action === 'confirm-delete-now') return executeDelete(activeDialog?.collection, activeDialog?.id);
@@ -1289,6 +1770,19 @@ function handleAction(action, target) {
       const updated = applyOneEmiPayment(loan);
       loan.outstandingBalance = updated.outstandingBalance;
       loan.amountPaid = updated.amountPaid;
+      loan.isStarter = false;
+      state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
+      state.transactions.unshift({
+        id: `tx_emi_${loan.id}_${Date.now()}`,
+        monthKey: getMonthKey(),
+        kind: 'emi',
+        linkedId: loan.id,
+        categoryId: null,
+        title: `${itemDisplayName(loan)} EMI`,
+        amount: Math.max(0, Math.round(normalizeLoan(loan).monthlyEmi || 0)),
+        date: new Date().toISOString().slice(0, 10),
+        sharedWith: loan.sharedWith || { private: false, groups: ['grp_family'], members: [] }
+      });
       persist();
       showToast(t('emiLoggedToast', { principal: formatINR(updated.principalPaid), interest: formatINR(updated.interestPaid) }));
     }
@@ -1794,10 +2288,17 @@ function confirmAiProposal(index) {
       break;
     }
     case 'add_expense': {
-      state.smallExpenses.unshift({
-        id: Date.now(),
-        name: String(f.name || f.title || 'Expense').trim(),
-        amount: Math.max(0, Number(f.amount) || 0),
+      const dateStr = new Date().toISOString().slice(0, 10);
+      state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
+      state.transactions.unshift({
+        id: `tx_ai_exp_${Date.now()}`,
+        monthKey: getMonthKey(dateStr),
+        kind: 'expense',
+        linkedId: null,
+        categoryId: null,
+        title: String(f.name || f.title || 'Expense').trim(),
+        amount: Math.max(0, Math.round(Number(f.amount) || 0)),
+        date: dateStr,
         sharedWith: { private: false, groups: ['grp_family'], members: [] }
       });
       applied = true;
@@ -1809,6 +2310,19 @@ function confirmAiProposal(index) {
         const updated = applyOneEmiPayment(existing);
         existing.outstandingBalance = updated.outstandingBalance;
         existing.amountPaid = updated.amountPaid;
+        existing.isStarter = false;
+        state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
+        state.transactions.unshift({
+          id: `tx_ai_emi_${existing.id}_${Date.now()}`,
+          monthKey: getMonthKey(),
+          kind: 'emi',
+          linkedId: existing.id,
+          categoryId: null,
+          title: `${itemDisplayName(existing)} EMI`,
+          amount: Math.max(0, Math.round(normalizeLoan(existing).monthlyEmi || 0)),
+          date: new Date().toISOString().slice(0, 10),
+          sharedWith: existing.sharedWith || { private: false, groups: ['grp_family'], members: [] }
+        });
         applied = true;
       }
       break;
@@ -1890,7 +2404,19 @@ function commitImportedTransactions() {
   chosen.forEach((item, offset) => {
     const uid = Date.now() + offset;
     if (item.target === 'expense') {
-      state.smallExpenses.unshift({ id: uid, name: item.merchant, amount: item.amount, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+      const dateStr = /^\d{4}-\d{2}-\d{2}$/.test(String(item.date || '')) ? item.date : new Date().toISOString().slice(0, 10);
+      state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
+      state.transactions.unshift({
+        id: `tx_imp_exp_${uid}`,
+        monthKey: getMonthKey(dateStr),
+        kind: 'expense',
+        linkedId: null,
+        categoryId: null,
+        title: item.merchant,
+        amount: Math.max(0, Math.round(Number(item.amount) || 0)),
+        date: dateStr,
+        sharedWith: { private: false, groups: ['grp_family'], members: [] }
+      });
       importedCount += 1;
     } else if (item.target === 'bill') {
       const existing = item.matchId ? findItem('buckets', item.matchId) : null;
@@ -1901,7 +2427,7 @@ function commitImportedTransactions() {
       }
       importedCount += 1;
     } else if (item.target === 'income') {
-      state.incomes.unshift({ id: uid, name: item.merchant, type: 'direct', principal: 0, baseRent: 0, tenantLightBill: 0, monthlyAmount: item.amount, notes: item.date, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+      state.incomes.unshift({ id: uid, name: item.merchant, type: 'direct', principal: 0, baseRent: 0, tenantLightBill: 0, monthlyAmount: item.amount, notes: item.date, isStarter: false, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
       importedCount += 1;
     } else if (item.target === 'emi') {
       const loan = (item.matchId ? findItem('loans', item.matchId) : null) || state.loans[0];
@@ -1909,6 +2435,19 @@ function commitImportedTransactions() {
         const updated = applyOneEmiPayment(loan);
         loan.outstandingBalance = updated.outstandingBalance;
         loan.amountPaid = updated.amountPaid;
+        loan.isStarter = false;
+        state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
+        state.transactions.unshift({
+          id: `tx_imp_emi_${uid}`,
+          monthKey: getMonthKey(),
+          kind: 'emi',
+          linkedId: loan.id,
+          categoryId: null,
+          title: `${itemDisplayName(loan)} EMI`,
+          amount: Math.max(0, Math.round(normalizeLoan(loan).monthlyEmi || item.amount || 0)),
+          date: new Date().toISOString().slice(0, 10),
+          sharedWith: loan.sharedWith || { private: false, groups: ['grp_family'], members: [] }
+        });
         importedCount += 1;
       }
     } else if (item.target === 'part_payment') {
@@ -1967,10 +2506,17 @@ document.addEventListener('click', event => {
     updatePinDots();
     return;
   }
+  const billsTabBtn = event.target.closest('[data-bills-tab]');
+  if (billsTabBtn) {
+    event.preventDefault();
+    setBillsTab(billsTabBtn.dataset.billsTab);
+    return;
+  }
   const pageButton = event.target.closest('[data-page]');
   if (pageButton) {
     event.preventDefault();
-    setPage(pageButton.dataset.page);
+    const dest = pageButton.dataset.page;
+    setPage(dest, dest === 'bills' ? { billsTab: 'fixed' } : {});
     return;
   }
   const languageButton = event.target.closest('[data-language]');
@@ -2088,8 +2634,17 @@ document.addEventListener('change', event => {
     dialogContent.querySelectorAll('[data-income-fields]').forEach(section => section.classList.toggle('hidden', section.dataset.incomeFields !== selected));
   }
   if (target.id === 'assetTypeSelect') {
+    const selectedType = target.value;
     const iconSelect = document.getElementById('assetIconSelect');
-    if (iconSelect && ASSET_ICON_MAP[target.value]) iconSelect.value = ASSET_ICON_MAP[target.value];
+    if (iconSelect && ASSET_ICON_MAP[selectedType]) iconSelect.value = ASSET_ICON_MAP[selectedType];
+    const fieldGroupKey = selectedType === 'real_estate'
+      ? 'real_estate'
+      : selectedType === 'vehicle'
+        ? 'vehicle'
+        : 'simple';
+    dialogContent.querySelectorAll('[data-asset-fields]').forEach(section => {
+      section.classList.toggle('hidden', section.dataset.assetFields !== fieldGroupKey);
+    });
   }
   if (target.closest('form[data-form="loan"]')) {
     syncLoanDialogPreview();
@@ -2198,11 +2753,15 @@ window.addEventListener('popstate', event => {
       accessDraft = null;
       return;
     }
+    const parsedRoute = parseHashRoute();
     const targetPage = VALID_PAGES.includes(event.state?.page)
       ? event.state.page
-      : (parseHashPage() || 'overview');
-    if (targetPage !== state.activePage) {
-      setPage(targetPage, { push: false });
+      : (parsedRoute?.page || 'overview');
+    const targetBillsTab = targetPage === 'bills'
+      ? (VALID_BILLS_TABS.includes(event.state?.billsTab) ? event.state.billsTab : (parsedRoute?.billsTab || 'fixed'))
+      : activeBillsTab;
+    if (targetPage !== state.activePage || (targetPage === 'bills' && targetBillsTab !== activeBillsTab)) {
+      setPage(targetPage, { push: false, billsTab: targetBillsTab });
     }
   } finally {
     isHandlingPopstate = false;
