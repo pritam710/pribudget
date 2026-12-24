@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pribudget-shell-v11';
+const CACHE_NAME = 'pribudget-shell-v12';
 const APP_SHELL = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const APP_SHELL = [
   './og-preview.svg',
   './og-preview.jpg',
   './assets/pribudget-icon.svg',
+  './assets/upi-qr.svg',
   './assets/fonts/plus-jakarta-sans-latin-400.woff2',
   './assets/fonts/plus-jakarta-sans-latin-500.woff2',
   './assets/fonts/plus-jakarta-sans-latin-600.woff2',

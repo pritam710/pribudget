@@ -41,7 +41,10 @@ function updateMetadata() {
   document.title = `${t('appName')} · ${t('tabSignIn')}`;
   const description = document.querySelector('meta[name="description"]');
   if (description) description.content = t('loginIntro');
-  configMessageEl.textContent = configured ? t('authCloudModeNote') : t('authLocalModeNote');
+  if (configMessageEl) {
+    configMessageEl.hidden = configured;
+    configMessageEl.textContent = configured ? '' : t('authLocalModeNote');
+  }
 }
 
 function setStatus(message, type = 'info') {

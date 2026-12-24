@@ -1,0 +1,21 @@
+name: Supabase Keepalive
+
+on:
+  schedule:
+    # Runs every 4 days at 09:00 UTC so the free Supabase project stays active.
+    - cron: '0 9 */4 * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    name: Ping Supabase Auth Health
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send lightweight health check
+        run: |
+          curl -fsS -m 15 \
+            -H "apikey: sb_publishable_w3dKyK8ZQf6pyj0474OV1g_4NnKU81J" \
+            "https://eeaucdddjthxewpwmclu.supabase.co/auth/v1/health"
+          echo ""

@@ -1,3 +1,4 @@
+import { SUPPORT_UPI_ID, SUPPORT_UPI_URI } from './config.js';
 import { setLanguage, t, translateDom } from './i18n.js';
 import { renderLegalDialog } from './legal.js';
 import { getSavedLanguage, getSavedTheme, saveLanguagePreference } from './security.js';
@@ -9,8 +10,12 @@ const installFeedback = document.getElementById('installFeedback');
 const copyBtn = document.getElementById('copyShareLinkBtn');
 const shareInput = document.getElementById('shareLinkInput');
 const copyStatus = document.getElementById('copyLinkStatus');
+const copyUpiBtn = document.getElementById('copyUpiIdBtn');
+const copyUpiStatus = document.getElementById('copyUpiStatus');
+const payUpiLink = document.getElementById('payUpiAppLink');
 const legalDialog = document.getElementById('legalDialog');
 const legalDialogContent = document.getElementById('legalDialogContent');
+if (payUpiLink) payUpiLink.href = SUPPORT_UPI_URI;
 
 let deferredPrompt = null;
 
@@ -148,6 +153,38 @@ copyBtn?.addEventListener('click', async () => {
       }
     }
     showFeedback(copyStatus, t('dlCopyFailMsg'), true);
+  }
+});
+
+copyUpiBtn?.addEventListener('click', async () => {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(SUPPORT_UPI_ID);
+      showFeedback(copyUpiStatus, t('supportCopiedMsg'));
+      return;
+    }
+    throw new Error('Clipboard API unavailable');
+  } catch {
+    const previousFocus = document.activeElement;
+    const field = document.createElement('textarea');
+    field.value = SUPPORT_UPI_ID;
+    field.setAttribute('readonly', '');
+    field.className = 'visually-hidden-copy';
+    document.body.append(field);
+    field.select();
+    try {
+      const ok = document.execCommand('copy');
+      if (ok) {
+        showFeedback(copyUpiStatus, t('supportCopiedMsg'));
+        return;
+      }
+    } catch {
+      // Fallback message below.
+    } finally {
+      field.remove();
+      previousFocus?.focus?.({ preventScroll: true });
+    }
+    showFeedback(copyUpiStatus, t('supportCopyFailMsg'), true);
   }
 });
 

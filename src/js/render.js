@@ -29,6 +29,7 @@ import {
   hasGeminiKey,
   isCloudAiAvailable
 } from './ai.js';
+import { SUPPORT_UPI_ID, SUPPORT_UPI_NAME, SUPPORT_UPI_URI } from './config.js';
 import {
   calculateInsuranceMonthlyReserve,
   calculatePropertyValuation,
@@ -1726,6 +1727,33 @@ function renderSettings(context = {}) {
           <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="terms"><span>${escapeHtml(t('terms'))}</span>${iconSvg('chevronRight')}</button>
           <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="privacy"><span>${escapeHtml(t('privacyPolicy'))}</span>${iconSvg('chevronRight')}</button>
           <button class="settings-link-row" type="button" data-action="legal-modal" data-legal="cookies"><span>${escapeHtml(t('cookies'))}</span>${iconSvg('chevronRight')}</button>
+        </div>
+      </section>
+
+      <section class="section-card settings-card support-card" id="settingsAboutSection" aria-labelledby="settingsAboutTitle">
+        <div class="settings-card-head">
+          <span class="settings-icon support-icon" aria-hidden="true">${iconSvg('coffee')}</span>
+          <div>
+            <h2 id="settingsAboutTitle">${escapeHtml(t('supportTitle'))}</h2>
+            <p class="muted settings-sub">${escapeHtml(t('settingsAbout'))}</p>
+          </div>
+        </div>
+        <div class="support-body">
+          <div class="support-qr-frame">
+            <img class="support-qr-img" src="./assets/upi-qr.svg" width="160" height="160" alt="${escapeHtml(t('supportQrAlt', { name: SUPPORT_UPI_NAME, upi: SUPPORT_UPI_ID }))}" decoding="async" />
+          </div>
+          <div class="support-copy">
+            <p class="support-desc">${escapeHtml(t('supportDesc'))}</p>
+            <div class="support-upi-meta">
+              <span class="support-upi-label">${escapeHtml(t('supportUpiLabel'))}</span>
+              <code class="support-upi-code" id="settingsSupportUpiId">${escapeHtml(SUPPORT_UPI_ID)}</code>
+            </div>
+            <div class="settings-actions-row support-actions">
+              <a class="button button-primary compact-action" href="${escapeHtml(SUPPORT_UPI_URI)}">${iconSvg('coffee')} ${escapeHtml(t('supportPayBtn'))}</a>
+              <button class="button button-quiet compact-action" type="button" data-action="copy-upi-id" data-upi-id="${escapeHtml(SUPPORT_UPI_ID)}">${iconSvg('copy')} ${escapeHtml(t('supportCopyBtn'))}</button>
+            </div>
+            <p id="supportCopyStatus" class="support-copy-status" role="status" aria-live="polite" hidden></p>
+          </div>
         </div>
       </section>
     </div>

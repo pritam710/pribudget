@@ -30,10 +30,13 @@ import {
   testGeminiApiKey,
   validateBackupPayload
 } from './ai.js';
+import { SUPPORT_UPI_ID } from './config.js';
 import {
   getAuthMode,
   getCloudUser,
+  getLastSyncedAt,
   getPersistentSessionUser,
+  hasPendingCloudSync,
   initializeSession,
   isCloudConfigured,
   readLocalState,
@@ -1581,6 +1584,23 @@ function handleFormSubmit(form) {
   }
 }
 
+function formatLastSyncLabel(isoTime) {
+  if (!isoTime) return '';
+  const ts = Date.parse(isoTime);
+  if (!Number.isFinite(ts)) return '';
+  try {
+    const formatted = new Date(ts).toLocaleString(`${state.language || 'en'}-IN`, {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+    return t('cloudLastSynced', { time: formatted });
+  } catch {
+    return '';
+  }
+}
+
 function renderCloudPanel() {
   const panel = document.getElementById('cloudPanel');
   if (!panel) return;
@@ -1589,14 +1609,45 @@ function renderCloudPanel() {
     const email = user.email || '';
     const isCloud = getAuthMode() === 'cloud';
     const label = isCloud ? t('cloudSignedIn', { email }) : t('localSignedIn', { email });
-    const statusLine = isCloud
-      ? (cloud.status === 'syncing' ? t('cloudSyncing') : cloud.status === 'error' ? cloud.detail : t('cloudSynced'))
-      : t('cloudNotConfigured');
+    const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+    let pillClass = 'is-offline';
+    let pillLabel = t('cloudStatusLocal');
+    let detailLine = t('cloudNotConfigured');
+
+    if (isCloud) {
+      const effectiveStatus = !online ? 'offline' : cloud.status;
+      if (effectiveStatus === 'syncing') {
+        pillClass = 'is-syncing';
+        pillLabel = t('cloudStatusSyncing');
+        detailLine = t('cloudSyncing');
+      } else if (effectiveStatus === 'offline') {
+        pillClass = 'is-offline';
+        pillLabel = t('cloudStatusOffline');
+        detailLine = hasPendingCloudSync(user.id) ? t('cloudOfflinePending') : t('cloudOffline');
+      } else if (effectiveStatus === 'error') {
+        pillClass = 'is-error';
+        pillLabel = t('cloudStatusError');
+        detailLine = cloud.detail || t('cloudCouldNotConnect');
+      } else {
+        pillClass = 'is-synced';
+        pillLabel = t('cloudStatusSynced');
+        detailLine = formatLastSyncLabel(getLastSyncedAt(user.id)) || t('cloudSynced');
+      }
+    }
+
+    const syncBusy = isCloud && cloud.status === 'syncing';
     panel.innerHTML = `<div class="cloud-panel">
-      <p><strong>${escapeHtml(label)}</strong></p>
-      <p class="cloud-status ${cloud.status === 'error' ? 'cloud-error' : ''}">${escapeHtml(statusLine)}</p>
+      <div class="cloud-panel-top">
+        <p class="cloud-user-line"><strong>${escapeHtml(label)}</strong></p>
+        <span class="cloud-sync-pill ${pillClass}" role="status" aria-live="polite">
+          <span class="cloud-sync-dot" aria-hidden="true"></span>
+          <span>${escapeHtml(pillLabel)}</span>
+        </span>
+      </div>
+      <p class="cloud-status ${cloud.status === 'error' ? 'cloud-error' : ''}">${escapeHtml(detailLine)}</p>
       <div class="settings-actions-row">
-        <button class="button button-quiet danger-text" type="button" data-action="cloud-signout">${iconSvg('logout')} ${escapeHtml(t('signOut'))}</button>
+        ${isCloud ? `<button class="button button-quiet compact-action" type="button" data-action="cloud-sync-now" ${syncBusy ? 'disabled' : ''}>${iconSvg('refresh')} ${escapeHtml(syncBusy ? t('cloudStatusSyncing') : t('cloudSyncNow'))}</button>` : ''}
+        <button class="button button-quiet danger-text compact-action" type="button" data-action="cloud-signout">${iconSvg('logout')} ${escapeHtml(t('signOut'))}</button>
       </div>
     </div>`;
     return;
@@ -1956,6 +2007,58 @@ function handleAction(action, target) {
       waitingServiceWorker.postMessage({ type: 'SKIP_WAITING' });
     } else {
       location.reload();
+    }
+    return;
+  }
+  if (action === 'cloud-sync-now') {
+    if (cloud.authType !== 'cloud') return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      onCloudStatus('offline');
+      showToast(t('cloudOffline'), true);
+      return;
+    }
+    syncCloudNow(stateSnapshot()).then(result => {
+      if (result?.status === 'error') showToast(t('cloudSyncFailed'), true);
+      else if (result?.status === 'offline') showToast(t('cloudOffline'), true);
+      else if (result?.status === 'pulled' || result?.status === 'synced') showToast(t('cloudSyncUpToDate'));
+    }).catch(() => {
+      showToast(t('cloudSyncFailed'), true);
+    });
+    return;
+  }
+  if (action === 'copy-upi-id') {
+    const upiId = target.dataset.upiId || SUPPORT_UPI_ID;
+    const statusEl = document.getElementById('supportCopyStatus');
+    const reportCopy = (ok) => {
+      const msg = t(ok ? 'supportCopiedMsg' : 'supportCopyFailMsg');
+      if (statusEl) {
+        statusEl.textContent = msg;
+        statusEl.classList.toggle('is-error', !ok);
+        statusEl.hidden = false;
+      }
+      showToast(msg, !ok);
+    };
+    const attemptLegacyCopy = () => {
+      const previousFocus = document.activeElement;
+      const field = document.createElement('textarea');
+      field.value = upiId;
+      field.setAttribute('readonly', '');
+      field.className = 'visually-hidden-copy';
+      document.body.append(field);
+      field.select();
+      try {
+        return document.execCommand('copy');
+      } catch {
+        return false;
+      } finally {
+        field.remove();
+        previousFocus?.focus?.({ preventScroll: true });
+      }
+    };
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(upiId).then(() => reportCopy(true)).catch(() => reportCopy(attemptLegacyCopy()));
+    } else {
+      reportCopy(attemptLegacyCopy());
     }
     return;
   }

@@ -73,7 +73,7 @@ Implemented in [`api/ai.js`](api/ai.js) (zero npm dependencies):
 When self-hosted with Supabase via [`supabase/schema.sql`](supabase/schema.sql):
 
 - Only the browser-public `anon` / publishable key belongs in `src/js/config.js` — never a `service_role` key.
-- Row-Level Security (RLS) isolates every row strictly to its authenticated owner (`auth.uid() = owner_id`).
+- Row-Level Security (RLS) isolates every row strictly to its authenticated owner (`auth.uid() = user_id`).
 
 ## Reporting a Vulnerability
 

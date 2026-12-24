@@ -99,21 +99,22 @@ Visit:
 - `http://localhost:8000/index.html?mode=demo` → interactive **Demo Person** sandbox
 - `http://localhost:8000/download.html` → family app install & share page
 
-### Option C: GitHub Pages + Optional Supabase Cloud Sync
+### Option C: Cloudflare Pages, GitHub Pages & Supabase Cloud Sync
 
+- **Cloudflare Pages (Built-In AI via `functions/api/ai.js`):** Connect the repository with no build command and output directory `.`, then optionally set `GEMINI_API_KEY` in **Settings → Environment Variables**. `_headers` enforces strict CSP with `https://*.supabase.co`, `https://esm.sh`, `https://generativelanguage.googleapis.com`, `https://*.pages.dev`, and `https://*.vercel.app`.
 - **GitHub Pages:** Enable **Settings → Pages → Deploy from branch (`main`, `/root`)**. All relative `./` links work cleanly under subpath URLs.
-- **Supabase Sync (Optional):** Run [`supabase/schema.sql`](./supabase/schema.sql) (enforces owner-only RLS `auth.uid() = owner_id`) and add your project URL + browser-public `anon` key to [`src/js/config.js`](./src/js/config.js).
-- **Android APK / PWABuilder:** `manifest.json` includes explicit `id`, `start_url: "./index.html"`, `scope: "./"`, and separate `192×192` & `512×512` `any`/`maskable` PNG icons, while `vercel.json` serves `/.well-known/assetlinks.json` as `application/json` with no redirects. Package directly via [PWABuilder](https://www.pwabuilder.com/) and publish signed APKs to **GitHub Releases**.
+- **Supabase Sync:** Run [`supabase/schema.sql`](./supabase/schema.sql) (enforces strict RLS `auth.uid() = user_id` for `SELECT`, `INSERT`, `UPDATE`, and `DELETE`) and configure the project URL + browser-public `sb_publishable_...` key in [`src/js/config.js`](./src/js/config.js). [`.github/workflows/supabase-keepalive.yml`](./.github/workflows/supabase-keepalive.yml) sends a lightweight `/auth/v1/health` ping every 4 days with only the `apikey` header so the free database stays active.
+- **Android APK / PWABuilder:** `manifest.json` includes explicit `id`, `start_url: "./index.html"`, `scope: "./"`, and separate `192×192` & `512×512` `any`/`maskable` PNG icons, while `_headers` and `vercel.json` serve `/.well-known/assetlinks.json` as `application/json` with no redirects. Package directly via [PWABuilder](https://www.pwabuilder.com/) and publish signed APKs to **GitHub Releases**.
 
 ---
 
 ## Tech Stack
 
 - **Frontend:** Vanilla HTML5, CSS3 custom properties (3 themes, responsive grid, zero inline styles), native ES Modules
-- **Storage & Crypto:** `localStorage` / `sessionStorage`, Web Crypto API (`PBKDF2-SHA256`), WebAuthn Platform Authenticators
-- **PWA:** Service Worker (`pribudget-shell-v11`), Web App Manifest, Network-Only `/api/` & `/.well-known/`
-- **Serverless AI:** Zero-dependency Node.js handler (`api/ai.js`) using native `fetch()` + Gemini 2.5 Flash / Flash-Lite fallback
-- **Optional Cloud:** Supabase Auth & PostgreSQL with Row-Level Security
+- **Storage & Crypto:** Offline-first `localStorage` cache + Supabase Auth/PostgreSQL sync, Web Crypto API (`PBKDF2-SHA256`), WebAuthn Platform Authenticators
+- **PWA:** Service Worker (`pribudget-shell-v12`), Web App Manifest, Network-Only `/api/` & `/.well-known/`, local `./assets/upi-qr.svg`
+- **Serverless AI:** Zero-dependency Cloudflare Pages Function (`functions/api/ai.js`) and Vercel fallback (`api/ai.js`) using Gemini 2.5 Flash / Flash-Lite fallback
+- **Cloud Sync:** Supabase Auth & PostgreSQL with Row-Level Security (`auth.uid() = user_id`)
 
 ## Roadmap
 
@@ -121,6 +122,20 @@ Visit:
 - [ ] Optional client-side passphrase-encrypted JSON backup archives (`.pribudget.enc`)
 - [ ] Recurring SIP / RD goal tracker and annual tax-saving bucket view
 - [ ] Additional regional Indian languages
+
+## Support PriBudget · Buy me a coffee
+
+PriBudget is free, ad-free, and open-source forever. Optional tips help cover AI & hosting costs.
+
+<p align="center">
+  <img src="./assets/upi-qr.svg" alt="UPI QR code for Pritam Rathod (pritamrathod39@ybl)" width="180" height="180" />
+</p>
+
+<p align="center">
+  <strong>UPI ID:</strong> <code>pritamrathod39@ybl</code> (Pritam Rathod)
+  &nbsp;·&nbsp;
+  <a href="upi://pay?pa=pritamrathod39@ybl&pn=Pritam%20Rathod&cu=INR"><strong>Pay via UPI App</strong></a>
+</p>
 
 ## Contributing & Community
 

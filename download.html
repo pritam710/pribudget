@@ -2,7 +2,7 @@
 <html lang="en" data-theme="light">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#1F5E3B" />
     <meta name="description" content="Download and install PriBudget on Android, iPhone, or desktop. 100% on-device storage, biometric lock, zero ads, and open source." />
     <meta property="og:type" content="website" />
@@ -148,6 +148,41 @@
         </div>
 
         <p class="muted download-apk-footnote" data-i18n="dlApkNote">Prefer an APK installer? Download the latest release build from GitHub Releases.</p>
+      </section>
+
+      <section class="card support-card download-support-card" id="supportCard" aria-labelledby="downloadSupportTitle">
+        <div class="settings-card-head">
+          <span class="settings-icon support-icon" aria-hidden="true">
+            <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/></svg>
+          </span>
+          <div>
+            <h2 id="downloadSupportTitle" data-i18n="supportTitle">Support PriBudget · Buy me a coffee</h2>
+            <p class="muted settings-sub" data-i18n="settingsAbout">About &amp; Support</p>
+          </div>
+        </div>
+        <div class="support-body">
+          <div class="support-qr-frame">
+            <img class="support-qr-img" src="./assets/upi-qr.svg" width="160" height="160" alt="UPI QR code for Pritam Rathod (pritamrathod39@ybl)" decoding="async" />
+          </div>
+          <div class="support-copy">
+            <p class="support-desc" data-i18n="supportDesc">PriBudget is free, ad-free, and open-source forever. Optional tips help cover AI &amp; hosting costs.</p>
+            <div class="support-upi-meta">
+              <span class="support-upi-label" data-i18n="supportUpiLabel">UPI ID</span>
+              <code class="support-upi-code" id="downloadSupportUpiId">pritamrathod39@ybl</code>
+            </div>
+            <div class="settings-actions-row support-actions">
+              <a class="button button-primary compact-action" id="payUpiAppLink" href="upi://pay?pa=pritamrathod39@ybl&amp;pn=Pritam%20Rathod&amp;cu=INR">
+                <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2v2"/><path d="M14 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/><path d="M6 2v2"/></svg>
+                <span data-i18n="supportPayBtn">Pay via UPI App</span>
+              </a>
+              <button class="button button-quiet compact-action" id="copyUpiIdBtn" type="button">
+                <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                <span data-i18n="supportCopyBtn">Copy UPI ID</span>
+              </button>
+            </div>
+            <p id="copyUpiStatus" class="support-copy-status" role="status" aria-live="polite" hidden></p>
+          </div>
+        </div>
       </section>
 
       <footer class="auth-footer download-footer">
