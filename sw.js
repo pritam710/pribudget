@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pribudget-shell-v7';
+const CACHE_NAME = 'pribudget-shell-v8';
 const APP_SHELL = [
   './',
   './index.html',
@@ -54,7 +54,10 @@ self.addEventListener('message', event => {
 
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  const url = new URL(request.url);
+  // API routes are strictly Network-Only and must never be served from or written to cache.
+  if (url.pathname.startsWith('/api/') || url.pathname.includes('/api/')) return;
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   event.respondWith(
     caches.match(request).then(cached => cached || fetch(request).then(response => {
       if (response.ok) {

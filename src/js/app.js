@@ -12,14 +12,21 @@ import {
   buildLedgerCsvExport,
   clearGeminiApiKey,
   enhanceParsedTransactionsWithGemini,
+  estimateAssetMarketValue,
+  getAiProxyUrl,
+  getAiRoutingMode,
   getGeminiApiKey,
   getGeminiModel,
   hasGeminiKey,
+  isCloudAiAvailable,
   parseBankCsv,
   parseBankSmsText,
+  probeBuiltInAi,
   runAiAssistantPrompt,
+  saveAiProxyUrl,
   saveGeminiApiKey,
   saveGeminiModel,
+  testBuiltInAiProxy,
   testGeminiApiKey,
   validateBackupPayload
 } from './ai.js';
@@ -605,6 +612,14 @@ function renderReviewValueDialog(existing) {
   const overrideVal = val.hasManualOverride ? val.currentValue : '';
   const pct = isVehicle ? val.depreciationPercent : val.appreciationPercent;
   const pctSign = pct > 0 ? '+' : '';
+  const cloudReady = isCloudAiAvailable();
+  const est = activeDialog?.estimate || null;
+  const estBusy = Boolean(activeDialog?.estimateBusy);
+  const estError = activeDialog?.estimateError || '';
+  const routingMode = getAiRoutingMode();
+  const estSourceLabel = est
+    ? (est.source === 'gemini' ? t('aiSourceGemini') : t('aiSourceBuiltin'))
+    : (routingMode === 'personal' ? t('aiSourceGemini') : t('aiSourceBuiltin'));
 
   return `<div class="dialog-body">
     <div class="dialog-head">
@@ -630,10 +645,48 @@ function renderReviewValueDialog(existing) {
           <div class="statement-row"><span>${escapeHtml(t('assetLinkedLoanBalanceLabel'))}</span><strong class="money">${val.isLoanFree ? escapeHtml(t('assetLoanFree')) : formatINR(val.linkedLoanBalance)}</strong></div>
           <div class="statement-row statement-highlight"><span>${escapeHtml(t('assetNetEquityLabel'))}</span><strong class="money ${val.netEquity < 0 ? 'is-negative' : 'is-positive'}">${formatINR(val.netEquity)}</strong></div>
         `}
+        ${existing.lastEstimatedAt ? `<div class="statement-row"><span>${escapeHtml(t('assetLastEstimatedLabel'))}</span><strong class="money">${escapeHtml(existing.lastEstimatedAt)}</strong></div>` : ''}
       </div>
     </div>
 
-    <p class="helper-tip-inline">${iconSvg('sparkles')} <span>${escapeHtml(t('assetAiHookNote'))}</span></p>
+    <div class="ai-valuation-panel" id="aiValuationPanel">
+      <div class="ai-valuation-head">
+        <span class="ai-valuation-title">${iconSvg('sparkles')} ${escapeHtml(t('aiValPanelTitle'))}</span>
+        ${cloudReady ? `<span class="ai-source-badge">${escapeHtml(estSourceLabel)}</span>` : `<span class="ai-source-badge">${escapeHtml(t('aiSourceOffline'))}</span>`}
+      </div>
+      ${cloudReady ? `
+        <button class="button button-quiet ai-fetch-est-btn" type="button" data-action="fetch-ai-estimate" data-id="${escapeHtml(existing.id)}" ${estBusy ? 'disabled' : ''}>
+          ${iconSvg('sparkles')} <span>${escapeHtml(estBusy ? t('aiValFetching') : (est ? t('aiValRefreshBtn') : t('aiValFetchBtn')))}</span>
+        </button>
+        ${estError ? `<p class="ai-val-error" role="alert">${escapeHtml(estError)}</p>` : ''}
+        ${est ? `
+          <div class="ai-range-card" id="aiEstimateCard">
+            <div class="ai-range-grid">
+              <div class="ai-range-cell">
+                <span>${escapeHtml(t('aiValLow'))}</span>
+                <strong class="money">${formatINR(est.low)}</strong>
+              </div>
+              <div class="ai-range-cell is-mid">
+                <span>${escapeHtml(t('aiValMid'))}</span>
+                <strong class="money">${formatINR(est.mid)}</strong>
+              </div>
+              <div class="ai-range-cell">
+                <span>${escapeHtml(t('aiValHigh'))}</span>
+                <strong class="money">${formatINR(est.high)}</strong>
+              </div>
+            </div>
+            <p class="ai-val-summary">${escapeHtml(est.summary)}</p>
+            <p class="ai-val-meta">${escapeHtml(est.basis)} · ${escapeHtml(t('aiValAsOf', { date: est.asOf }))}</p>
+            <p class="ai-val-disclaimer">${escapeHtml(t('aiValDisclaimer'))}</p>
+            <button class="button button-primary ai-apply-est-btn" type="button" data-action="apply-ai-estimate" data-id="${escapeHtml(existing.id)}">
+              ${iconSvg('check')} ${escapeHtml(t('aiValApplyBtn', { value: formatINR(est.mid) }))}
+            </button>
+          </div>
+        ` : ''}
+      ` : `
+        <p class="helper-tip-inline ai-val-offline-note">${iconSvg('info')} <span>${escapeHtml(t('aiValOfflineNote'))}</span></p>
+      `}
+    </div>
 
     <form class="dialog-form" data-form="review-value">
       <input type="hidden" name="id" value="${escapeHtml(existing.id)}" />
@@ -1428,6 +1481,17 @@ function handleFormSubmit(form) {
     showToast(hasGeminiKey() ? t('aiKeySaved') : t('aiKeyCleared'));
     return;
   }
+  if (formType === 'ai-proxy-url') {
+    const values = new FormData(form);
+    const saved = saveAiProxyUrl(values.get('proxyUrl'));
+    probeBuiltInAi({ force: true }).then(() => {
+      if (state.activePage === 'settings' && pinOverlay.hidden) refresh();
+      if (aiDialog?.open) renderAiDrawer();
+    });
+    refresh();
+    showToast(saved ? t('aiProxySavedToast') : t('aiProxyClearedToast'));
+    return;
+  }
   if (formType === 'ai-prompt') {
     const values = new FormData(form);
     const prompt = String(values.get('prompt') || '').trim();
@@ -1713,6 +1777,8 @@ function handleAction(action, target) {
     }
     return;
   }
+  if (action === 'fetch-ai-estimate') return handleFetchAiEstimate(target.dataset.id);
+  if (action === 'apply-ai-estimate') return handleApplyAiEstimate(target.dataset.id);
   if (action === 'add-loan') return openDialog('loan');
   if (action === 'edit-loan') return openDialog('loan', { item: findItem('loans', target.dataset.id) });
   if (action === 'add-bill') return openDialog('bill');
@@ -1858,6 +1924,17 @@ function handleAction(action, target) {
     clearGeminiApiKey();
     refresh();
     showToast(t('aiKeyCleared'));
+    return;
+  }
+  if (action === 'test-ai-proxy') return handleTestAiProxy();
+  if (action === 'clear-ai-proxy') {
+    saveAiProxyUrl('');
+    probeBuiltInAi({ force: true }).then(() => {
+      if (state.activePage === 'settings' && pinOverlay.hidden) refresh();
+      if (aiDialog?.open) renderAiDrawer();
+    });
+    refresh();
+    showToast(t('aiProxyClearedToast'));
     return;
   }
   if (action === 'install-pwa') return handleInstallPwa();
@@ -2066,6 +2143,120 @@ async function handleTestGeminiKey() {
   }
 }
 
+async function handleTestAiProxy() {
+  const input = document.getElementById('aiProxyUrlInput');
+  const statusEl = document.getElementById('aiProxyTestStatus');
+  const candidate = (input?.value ?? getAiProxyUrl()).trim();
+  if (statusEl) {
+    statusEl.textContent = t('aiKeyTesting');
+    statusEl.className = 'settings-test-status';
+    statusEl.hidden = false;
+  }
+  const res = await testBuiltInAiProxy(candidate);
+  if (statusEl) {
+    if (res.ok) {
+      statusEl.textContent = t('aiProxyTestOk', { ms: res.latencyMs });
+      statusEl.className = 'settings-test-status is-ok';
+    } else {
+      statusEl.textContent = t('aiProxyTestFail');
+      statusEl.className = 'settings-test-status is-error';
+    }
+  }
+  if (state.activePage === 'settings' && pinOverlay.hidden) {
+    // Update the status pill without wiping inline test feedback message.
+    const pill = document.getElementById('settingsAiStatusPill');
+    const mode = getAiRoutingMode();
+    if (pill) {
+      pill.classList.toggle('is-enabled', mode !== 'offline');
+      pill.textContent = mode === 'personal'
+        ? t('aiPersonalKeyActivePill')
+        : mode === 'builtin'
+          ? t('aiBuiltInActivePill')
+          : t('aiKeyStatusEmpty');
+    }
+  }
+}
+
+async function handleFetchAiEstimate(assetId) {
+  const asset = findItem('properties', assetId);
+  if (!asset || !activeDialog || activeDialog.type !== 'review-value') return;
+  if (activeDialog.estimateBusy) return;
+
+  const isVehicle = asset.assetType === 'vehicle';
+  const linkedLoan = !isVehicle && asset.linkedLoanId
+    ? state.loans.find(l => String(l.id) === String(asset.linkedLoanId)) || null
+    : null;
+  const val = isVehicle
+    ? calculateVehicleValuation(asset, new Date().getFullYear())
+    : calculatePropertyValuation(asset, new Date().getFullYear(), linkedLoan);
+
+  const details = isVehicle
+    ? {
+      vehicleType: asset.vehicleType || 'bike',
+      model: asset.modelName || itemDisplayName(asset),
+      purchaseYear: val.purchaseYear,
+      purchasePrice: val.purchasePrice,
+      currentEstimatedValue: val.estimatedValue
+    }
+    : {
+      subtype: asset.propertySubtype || 'house',
+      locality: asset.locality || state.profile?.city || '',
+      areaSqFt: Number(asset.areaSqft) || 0,
+      purchaseYear: val.purchaseYear,
+      purchasePrice: val.purchasePrice,
+      currentEstimatedValue: val.estimatedValue
+    };
+
+  activeDialog.estimateBusy = true;
+  activeDialog.estimateError = '';
+  drawDialog();
+
+  try {
+    const result = await estimateAssetMarketValue({
+      assetType: isVehicle ? 'vehicle' : 'real_estate',
+      details
+    });
+    if (!activeDialog || activeDialog.type !== 'review-value' || String(activeDialog.item?.id) !== String(assetId)) return;
+    if (!result.ok) {
+      activeDialog.estimateError = t('aiValOfflineNote');
+    } else {
+      activeDialog.estimate = result.estimate;
+      activeDialog.estimateError = '';
+    }
+  } catch (error) {
+    if (!activeDialog || activeDialog.type !== 'review-value') return;
+    activeDialog.estimateError = error?.message || t('aiValFetchError');
+  } finally {
+    if (activeDialog && activeDialog.type === 'review-value' && String(activeDialog.item?.id) === String(assetId)) {
+      activeDialog.estimateBusy = false;
+      drawDialog();
+    }
+  }
+}
+
+function handleApplyAiEstimate(assetId) {
+  const asset = findItem('properties', assetId);
+  const est = activeDialog?.estimate;
+  if (!asset || !est || !Number.isFinite(est.mid)) return;
+  const appliedDate = new Date().toISOString().slice(0, 10);
+  asset.manualValueOverride = Math.max(0, Math.round(est.mid));
+  asset.value = getAssetCurrentValue(asset, state.loans);
+  asset.lastEstimatedAt = appliedDate;
+  asset.lastEstimateMeta = {
+    low: est.low,
+    mid: est.mid,
+    high: est.high,
+    summary: est.summary,
+    basis: est.basis,
+    asOf: est.asOf,
+    source: est.source || 'builtin'
+  };
+  asset.isStarter = false;
+  closeDialog();
+  persist();
+  showToast(t('aiValAppliedToast', { value: formatINR(est.mid) }));
+}
+
 function openAiDrawer() {
   const wasOpen = Boolean(aiDialog?.open);
   renderAiDrawer();
@@ -2117,7 +2308,7 @@ async function runAiPromptAndRender(promptText) {
     const proposal = await runAiAssistantPrompt(cleaned);
     aiState.messages.push({
       role: 'assistant',
-      source: proposal.source || (hasGeminiKey() ? 'gemini' : 'offline'),
+      source: proposal.source || (getAiRoutingMode() === 'personal' ? 'gemini' : getAiRoutingMode() === 'builtin' ? 'builtin' : 'offline'),
       proposal,
       status: proposal.action === 'answer_question' ? 'answered' : 'pending'
     });
@@ -2243,16 +2434,18 @@ function confirmAiProposal(index) {
       break;
     }
     case 'add_asset': {
-      const assetType = ['real_estate', 'fd_rd', 'equity', 'gold', 'cash_bank', 'other'].includes(f.assetType) ? f.assetType : 'other';
-      state.properties.unshift({
+      const assetType = ['real_estate', 'vehicle', 'fd_rd', 'equity', 'gold', 'cash_bank', 'other'].includes(f.assetType) ? f.assetType : 'other';
+      const valNum = Math.max(0, Number(f.value ?? f.amount) || 0);
+      state.properties.unshift(normalizeAsset({
         id: Date.now(),
         assetType,
         icon: f.icon || ASSET_ICON_MAP[assetType] || 'record',
         name: String(f.name || f.title || 'New Asset').trim(),
         note: String(f.note || f.notes || '').trim(),
-        value: Math.max(0, Number(f.value ?? f.amount) || 0),
+        value: valNum,
+        purchasePrice: (assetType === 'real_estate' || assetType === 'vehicle') ? valNum : undefined,
         sharedWith: { private: false, groups: ['grp_family'], members: [] }
-      });
+      }, state.loans));
       applied = true;
       break;
     }
@@ -2285,6 +2478,24 @@ function confirmAiProposal(index) {
         });
         applied = true;
       }
+      break;
+    }
+    case 'add_insurance': {
+      state.insurances = Array.isArray(state.insurances) ? state.insurances : [];
+      state.insurances.unshift(normalizeInsurance({
+        id: Date.now(),
+        policyName: String(f.policyName || f.name || f.title || 'New Insurance').trim(),
+        insurer: String(f.insurer || '').trim(),
+        policyType: ['health', 'life', 'vehicle', 'other'].includes(f.policyType) ? f.policyType : 'health',
+        sumAssured: Math.max(0, Math.round(Number(f.sumAssured) || 0)),
+        premiumAmount: Math.max(0, Math.round(Number(f.premiumAmount ?? f.amount) || 0)),
+        billingCycle: ['monthly', 'quarterly', 'annual'].includes(f.billingCycle) ? f.billingCycle : 'annual',
+        renewalDate: String(f.renewalDate || '').trim(),
+        notes: String(f.notes || f.note || '').trim(),
+        isStarter: false,
+        sharedWith: { private: false, groups: ['grp_family'], members: [] }
+      }));
+      applied = true;
       break;
     }
     case 'add_expense': {
@@ -2841,6 +3052,12 @@ async function bootApp() {
 isBiometricSupported().then(supported => {
   biometricSupported = supported;
   if (state.activePage === 'settings' && pinOverlay.hidden) refresh();
+});
+
+probeBuiltInAi().then(() => {
+  if (state.activePage === 'settings' && pinOverlay.hidden) refresh();
+  if (aiDialog?.open) renderAiDrawer();
+  if (activeDialog?.type === 'review-value' && dialog?.open) drawDialog();
 });
 
 bootApp().catch(error => {

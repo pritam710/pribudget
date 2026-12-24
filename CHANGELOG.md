@@ -3,6 +3,25 @@
 All notable changes to PriBudget are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-24 (PriBudget v2 — Sprints 1, 2 & 3)
+
+### Added
+- **Zero-Dependency Serverless AI Proxy (`api/ai.js`)**: CommonJS Vercel serverless function using native Node.js `fetch()` (zero npm deps). Reads `GEMINI_API_KEY` strictly server-side with CORS allowlist (`same-origin`, `https://pritam710.github.io`, `localhost`/`127.0.0.1`), `16 KB` payload cap, in-memory `20 req/min` per-IP rate limiting (`429`), and `gemini-2.5-flash` with automatic fallback to `gemini-2.5-flash-lite`.
+- **Smart 3-Tier AI Routing (`src/js/ai.js`)**: Auto-probes `/api/ai` once on boot (`<3s` timeout) and routes requests in priority order: (1) Personal Gemini API key, (2) Built-In `/api/ai` proxy, (3) Offline Smart Parser. Added optional **Custom AI Proxy URL** setting so static GitHub Pages deployments can call a Vercel `/api/ai` endpoint.
+- **1-Tap AI Market Valuation (`Review / Update Value` Modal)**: Added **Fetch AI Market Estimate** for Property (House / Plot / Flat) and Vehicle (Bike / Car / Scooter) cards displaying a **Low · Mid · High** `₹` range card, 2-line Indian market rationale, advisory disclaimer, and **1-Tap Apply Estimate** saving `lastEstimatedAt` metadata.
+- **Built-In AI Status UI**: Settings displays a forest-green **"Built-In AI Active — Ready to use"** pill and collapses manual API key inputs inside an *"Advanced: Use your own Gemini API key"* `<details>` toggle when Built-In AI is live. Also added `add_insurance` AI confirmation card support.
+- **₹0 Guided Starter Slots & Schema v3 (`src/js/state.js`)**: Newly registered private accounts start with editable/deletable `₹0` guided starter slots (zero fake data) while `?mode=demo` retains realistic sample data; added non-destructive `v2 → v3` migration.
+- **Deep Property & Vehicle Valuation Engine (`src/js/finance.js`)**: Real Estate appreciation formula, linked loan **Net Equity**, green **Loan-Free** badge, and Indian Vehicle resale depreciation curve (`18%` Yr 1, `10%` subsequent yrs, `15%` floor).
+- **Insurances Tracker & 4-Pill Bills Hub**: Added `Fixed Bills | Insurances | Daily Expenses | Monthly History` sub-nav with Health / Life / Vehicle / Other policies, monthly insurance reserve, and renewal countdowns.
+- **Interconnected `transactions` Ledger & 1-Tap Monthly Reports**: Unified monthly ledger linking paid EMIs, bills, insurances, and daily expenses to category budget bars, Overview totals, live Monthly History, WhatsApp / Share Sheet / Print PDF statements, dismissible 1st–5th reminder banner, and optional Month Rollover archival.
+- **Dedicated Profile Page & Native Back Navigation**: Added editable per-scope Profile page, History API swipe-back / back-button routing across modals/tabs/sub-tabs, and mobile WebAuthn Fingerprint / Face ID enrollment fix.
+
+### Changed
+- Restored cool forest-green **Slate Clean** (`#1F5E3B`) and emerald **Obsidian Pro** (`#22C55E` with `#052E16` accent ink) brand palette across app, icons, manifest, and meta tags.
+- Updated `vercel.json` and `_headers` CSP `connect-src` to allow `https://*.vercel.app` for optional custom proxy URLs.
+- Updated `sw.js` to **Network-Only** for all `/api/` paths and bumped cache version to `pribudget-shell-v8`.
+- Updated `.env.example` with server-side `GEMINI_API_KEY=` documentation and updated `README.md` with a 3-step Vercel deploy guide.
+
 ## [1.0.0] - 2026-12-23 (Production Audit Hardening)
 
 ### Fixed

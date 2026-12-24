@@ -490,6 +490,23 @@ export function normalizeAsset(item = {}, loans = []) {
     assetType,
     isStarter: Boolean(item.isStarter)
   };
+  const normalizeEstimateMeta = meta => {
+    if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
+    const low = Math.max(0, Math.round(Number(meta.low) || 0));
+    const mid = Math.max(0, Math.round(Number(meta.mid ?? meta.estimatedValue) || 0));
+    const high = Math.max(0, Math.round(Number(meta.high) || 0));
+    if (!mid && !low && !high) return null;
+    return {
+      low,
+      mid,
+      high,
+      summary: String(meta.summary || '').trim().slice(0, 320),
+      basis: String(meta.basis || '').trim().slice(0, 160),
+      asOf: String(meta.asOf || '').trim().slice(0, 20),
+      source: String(meta.source || 'builtin').trim().slice(0, 20)
+    };
+  };
+
   if (assetType === 'real_estate') {
     base.propertySubtype = PROPERTY_SUBTYPES.includes(item.propertySubtype) ? item.propertySubtype : 'house';
     base.locality = String(item.locality || '').trim();
@@ -501,6 +518,8 @@ export function normalizeAsset(item = {}, loans = []) {
       ? null
       : Math.max(0, Number(item.manualValueOverride) || 0);
     base.linkedLoanId = item.linkedLoanId ? item.linkedLoanId : null;
+    base.lastEstimatedAt = String(item.lastEstimatedAt || '').trim();
+    base.lastEstimateMeta = normalizeEstimateMeta(item.lastEstimateMeta);
     if (base.purchasePrice > 0 || base.manualValueOverride !== null) {
       base.value = getAssetCurrentValue(base, loans);
     } else {
@@ -514,6 +533,8 @@ export function normalizeAsset(item = {}, loans = []) {
     base.manualValueOverride = (item.manualValueOverride === null || item.manualValueOverride === undefined || item.manualValueOverride === '')
       ? null
       : Math.max(0, Number(item.manualValueOverride) || 0);
+    base.lastEstimatedAt = String(item.lastEstimatedAt || '').trim();
+    base.lastEstimateMeta = normalizeEstimateMeta(item.lastEstimateMeta);
     if (base.purchasePrice > 0 || base.manualValueOverride !== null) {
       base.value = getAssetCurrentValue(base, loans);
     } else {

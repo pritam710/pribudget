@@ -4,7 +4,10 @@ import { state } from './state.js';
 
 const GEMINI_KEY_STORAGE = 'pribudget_gemini_api_key_v1';
 const GEMINI_MODEL_STORAGE = 'pribudget_gemini_model_v1';
+const AI_PROXY_URL_STORAGE = 'pribudget_ai_proxy_url_v1';
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const DEFAULT_PROXY_ENDPOINT = './api/ai';
+const PROXY_PROBE_TIMEOUT_MS = 3000;
 
 export const GEMINI_MODELS = [
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Fast, free-tier friendly)' },
@@ -13,6 +16,15 @@ export const GEMINI_MODELS = [
 ];
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+let builtInAiStatus = {
+  checked: false,
+  available: false,
+  provider: '',
+  endpoint: DEFAULT_PROXY_ENDPOINT
+};
+
+let probePromise = null;
 
 export function getGeminiApiKey() {
   try {
@@ -54,8 +66,131 @@ export function saveGeminiModel(model) {
   return valid;
 }
 
+export function sanitizeProxyUrl(rawUrl) {
+  const raw = String(rawUrl || '').trim();
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return raw.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+export function getAiProxyUrl() {
+  try {
+    return sanitizeProxyUrl(localStorage.getItem(AI_PROXY_URL_STORAGE) || '');
+  } catch {
+    return '';
+  }
+}
+
+export function saveAiProxyUrl(url) {
+  const cleaned = sanitizeProxyUrl(url);
+  try {
+    if (!cleaned) {
+      localStorage.removeItem(AI_PROXY_URL_STORAGE);
+    } else {
+      localStorage.setItem(AI_PROXY_URL_STORAGE, cleaned);
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  // Reset cached probe so next check hits the updated endpoint.
+  builtInAiStatus = {
+    checked: false,
+    available: false,
+    provider: '',
+    endpoint: resolveAiProxyEndpoint(cleaned)
+  };
+  probePromise = null;
+  return cleaned;
+}
+
+export function resolveAiProxyEndpoint(customUrl = getAiProxyUrl()) {
+  const cleaned = sanitizeProxyUrl(customUrl);
+  if (!cleaned) return DEFAULT_PROXY_ENDPOINT;
+  if (/\/api\/ai$/i.test(cleaned)) return cleaned;
+  return `${cleaned}/api/ai`;
+}
+
 export function hasGeminiKey() {
   return Boolean(getGeminiApiKey());
+}
+
+export function getBuiltInAiStatus() {
+  return { ...builtInAiStatus };
+}
+
+/**
+ * Returns active AI routing tier:
+ * 1. 'personal' — user saved a personal Gemini API key
+ * 2. 'builtin'  — built-in /api/ai (or custom proxy URL) is live
+ * 3. 'offline'  — offline smart parser fallback
+ */
+export function getAiRoutingMode() {
+  if (hasGeminiKey()) return 'personal';
+  if (builtInAiStatus.available) return 'builtin';
+  return 'offline';
+}
+
+export function isCloudAiAvailable() {
+  return hasGeminiKey() || builtInAiStatus.available;
+}
+
+export async function probeBuiltInAi({ force = false, customUrl } = {}) {
+  const endpoint = resolveAiProxyEndpoint(customUrl !== undefined ? customUrl : getAiProxyUrl());
+  if (!force && builtInAiStatus.checked && builtInAiStatus.endpoint === endpoint) {
+    return getBuiltInAiStatus();
+  }
+  if (!force && probePromise) return probePromise;
+
+  const runner = (async () => {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), PROXY_PROBE_TIMEOUT_MS) : null;
+    try {
+      const response = await fetch(endpoint, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        signal: controller?.signal
+      });
+      if (!response.ok) {
+        builtInAiStatus = { checked: true, available: false, provider: '', endpoint };
+        return getBuiltInAiStatus();
+      }
+      const data = await response.json();
+      const available = Boolean(data?.available);
+      builtInAiStatus = {
+        checked: true,
+        available,
+        provider: available ? String(data?.provider || 'pribudget-built-in') : '',
+        endpoint
+      };
+      return getBuiltInAiStatus();
+    } catch {
+      builtInAiStatus = { checked: true, available: false, provider: '', endpoint };
+      return getBuiltInAiStatus();
+    } finally {
+      if (timer) clearTimeout(timer);
+      probePromise = null;
+    }
+  })();
+
+  if (!force) probePromise = runner;
+  return runner;
+}
+
+export async function testBuiltInAiProxy(customUrl) {
+  const started = performance.now();
+  const endpoint = resolveAiProxyEndpoint(customUrl);
+  const status = await probeBuiltInAi({ force: true, customUrl });
+  const latencyMs = Math.round(performance.now() - started);
+  if (status.available) {
+    return { ok: true, latencyMs, endpoint, provider: status.provider };
+  }
+  return { ok: false, endpoint, message: 'Built-in AI endpoint unavailable or GEMINI_API_KEY not set.' };
 }
 
 function extractInteractionText(data) {
@@ -175,6 +310,7 @@ export function buildLedgerSummaryContext() {
       monthlyEmi: Math.round(totals.monthlyEmi),
       householdBills: Math.round(totals.householdBills),
       fixedBills: Math.round(totals.fixedBills),
+      monthlyInsuranceReserve: Math.round(totals.monthlyInsuranceReserve || 0),
       dailyExpenses: Math.round(totals.smallTotal),
       netSaved: Math.round(totals.netSaved),
       foirPercent: totals.foir.valid ? totals.foir.percent : null,
@@ -186,9 +322,10 @@ export function buildLedgerSummaryContext() {
       return { id: String(l.id), title: itemDisplayName(l), lender: l.lender, loanType: l.loanType, outstandingBalance: l.outstandingBalance, annualRate: l.annualRate, monthlyEmi: l.monthlyEmi, tenureMonths: l.tenureMonths };
     }),
     incomes: state.incomes.map(i => ({ id: String(i.id), name: itemDisplayName(i), type: i.type, monthlyAmount: monthlyIncome(i) })),
-    assets: state.properties.map(a => ({ id: String(a.id), name: itemDisplayName(a), assetType: a.assetType || 'real_estate', value: Number(a.value) || 0 })),
+    assets: state.properties.map(a => ({ id: String(a.id), name: itemDisplayName(a), assetType: a.assetType || 'real_estate', value: getAssetCurrentValue(a, state.loans) })),
     bills: state.buckets.map(b => ({ id: String(b.id), name: itemDisplayName(b), amount: Number(b.amount) || 0 })),
-    expenses: state.smallExpenses.slice(0, 15).map(e => ({ id: String(e.id), name: itemDisplayName(e), amount: Number(e.amount) || 0 }))
+    insurances: (state.insurances || []).map(p => ({ id: String(p.id), name: itemDisplayName(p), policyType: p.policyType || 'health', premiumAmount: Number(p.premiumAmount) || 0, billingCycle: p.billingCycle || 'annual', monthlyReserve: calculateInsuranceMonthlyReserve(p), renewalDate: p.renewalDate || '' })),
+    expenses: (totals.dailyExpenses || []).slice(0, 15).map(e => ({ id: String(e.id), name: e.title || itemDisplayName(e), amount: Number(e.amount) || 0, date: e.date || '' }))
   };
 }
 
@@ -205,6 +342,7 @@ const ACTION_SCHEMA = {
         'add_asset',
         'add_bill',
         'edit_bill',
+        'add_insurance',
         'add_expense',
         'log_emi',
         'log_part_payment',
@@ -234,8 +372,15 @@ const ACTION_SCHEMA = {
         baseRent: { type: 'number' },
         tenantLightBill: { type: 'number' },
         incomeType: { type: 'string', enum: ['direct', 'rental', 'lending'] },
-        assetType: { type: 'string', enum: ['real_estate', 'fd_rd', 'equity', 'gold', 'cash_bank', 'other'] },
+        assetType: { type: 'string', enum: ['real_estate', 'vehicle', 'fd_rd', 'equity', 'gold', 'cash_bank', 'other'] },
         value: { type: 'number' },
+        policyName: { type: 'string' },
+        insurer: { type: 'string' },
+        policyType: { type: 'string', enum: ['health', 'life', 'vehicle', 'other'] },
+        sumAssured: { type: 'number' },
+        premiumAmount: { type: 'number' },
+        billingCycle: { type: 'string', enum: ['monthly', 'quarterly', 'annual'] },
+        renewalDate: { type: 'string' },
         note: { type: 'string' },
         notes: { type: 'string' },
         startDate: { type: 'string' },
@@ -245,6 +390,71 @@ const ACTION_SCHEMA = {
   },
   required: ['action', 'summary']
 };
+
+const ESTIMATE_SCHEMA = {
+  type: 'object',
+  properties: {
+    low: { type: 'number' },
+    mid: { type: 'number' },
+    high: { type: 'number' },
+    estimatedValue: { type: 'number' },
+    summary: { type: 'string' },
+    basis: { type: 'string' },
+    asOf: { type: 'string' }
+  },
+  required: ['low', 'mid', 'high', 'estimatedValue', 'summary', 'basis', 'asOf']
+};
+
+async function callBuiltInProxy(payload) {
+  const endpoint = resolveAiProxyEndpoint();
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    const err = new Error(body?.error || `HTTP ${response.status}`);
+    err.status = response.status;
+    throw err;
+  }
+  if (!body || !body.data || typeof body.data !== 'object') {
+    const err = new Error('INVALID_PROXY_RESPONSE');
+    err.code = 'INVALID_PROXY_RESPONSE';
+    throw err;
+  }
+  return body;
+}
+
+function normalizeMarketEstimate(raw, source = 'builtin') {
+  const today = new Date().toISOString().slice(0, 10);
+  const toInt = v => {
+    const n = Math.round(Number(v) || 0);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+  let low = toInt(raw?.low);
+  let mid = toInt(raw?.mid ?? raw?.estimatedValue);
+  let high = toInt(raw?.high);
+  if (!mid && (low || high)) mid = Math.round((low + high) / 2);
+  if (!low && mid) low = Math.round(mid * 0.9);
+  if (!high && mid) high = Math.round(mid * 1.1);
+  [low, mid, high] = [low, mid, high].sort((a, b) => a - b);
+  return {
+    low,
+    mid,
+    high,
+    estimatedValue: mid,
+    summary: String(raw?.summary || 'Estimated using current Indian market benchmarks.').trim().slice(0, 320),
+    basis: String(raw?.basis || 'Indian market benchmark').trim().slice(0, 160),
+    asOf: /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.asOf || '')) ? String(raw.asOf) : today,
+    source
+  };
+}
 
 function parseIndianNumber(raw) {
   if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
@@ -416,28 +626,103 @@ export async function runAiAssistantPrompt(promptText) {
   const prompt = String(promptText || '').trim();
   if (!prompt) throw new Error('Empty prompt');
 
-  if (!hasGeminiKey()) {
+  const mode = getAiRoutingMode();
+  if (mode === 'offline') {
     return parseOfflinePrompt(prompt);
   }
 
   const context = buildLedgerSummaryContext();
-  const systemInstruction = [
-    'You are PriBudget AI, a precise personal-finance ledger assistant for an Indian household finance app (currency: INR ₹).',
-    'Always return a single JSON object matching the required schema.',
-    'If the user asks a question about their balances, net worth, FOIR, EMIs, bills, savings, or interest, set action to "answer_question" and provide a concise, accurate answer using the supplied ledger JSON.',
-    'If the user asks to add, edit, delete, or log an entry, choose the matching mutation action and populate fields accurately (use existing item IDs/names from the ledger context when editing, deleting, logging EMI, or logging part-payments).',
-    'Convert lakhs/crores cleanly to full numbers (e.g. "6 lakh" -> 600000). Never invent missing balances; default startDate to today when adding a loan.',
-    `Today: ${new Date().toISOString().slice(0, 10)}.`,
-    `Current ledger JSON: ${JSON.stringify(context)}`
-  ].join('\n');
 
-  const result = await callGeminiStructured({
-    systemInstruction,
-    input: prompt,
-    schema: ACTION_SCHEMA
+  // Tier 1: User's personal Gemini API key
+  if (mode === 'personal') {
+    const systemInstruction = [
+      'You are PriBudget AI, a precise personal-finance ledger assistant for an Indian household finance app (currency: INR ₹).',
+      'Always return a single JSON object matching the required schema.',
+      'If the user asks a question about their balances, net worth, FOIR, EMIs, bills, insurances, savings, or interest, set action to "answer_question" and provide a concise, accurate answer using the supplied ledger JSON.',
+      'If the user asks to add, edit, delete, or log an entry (including insurance policies with action "add_insurance"), choose the matching mutation action and populate fields accurately (use existing item IDs/names from the ledger context when editing, deleting, logging EMI, or logging part-payments).',
+      'Convert lakhs/crores cleanly to full numbers (e.g. "6 lakh" -> 600000). Never invent missing balances; default startDate to today when adding a loan.',
+      `Today: ${new Date().toISOString().slice(0, 10)}.`,
+      `Current ledger JSON: ${JSON.stringify(context)}`
+    ].join('\n');
+
+    const result = await callGeminiStructured({
+      systemInstruction,
+      input: prompt,
+      schema: ACTION_SCHEMA
+    });
+
+    return { ...result, source: 'gemini' };
+  }
+
+  // Tier 2: Built-in PriBudget AI proxy (/api/ai)
+  try {
+    const proxied = await callBuiltInProxy({
+      task: 'assistant',
+      prompt,
+      context
+    });
+    return { ...proxied.data, source: 'builtin', model: proxied.model || '' };
+  } catch (error) {
+    // Respect explicit rate limits or validation errors instead of hiding them.
+    if (error?.status === 429 || error?.status === 400) {
+      throw error;
+    }
+    // Graceful offline fallback if network drops or proxy becomes unreachable.
+    const offline = parseOfflinePrompt(prompt);
+    return { ...offline, source: 'offline' };
+  }
+}
+
+export async function estimateAssetMarketValue({ assetType, details = {} }) {
+  const mode = getAiRoutingMode();
+  if (mode === 'offline') {
+    return { ok: false, reason: 'unavailable' };
+  }
+
+  const normalizedType = assetType === 'vehicle' ? 'vehicle' : 'real_estate';
+  const cleanDetails = {
+    subtype: String(details.subtype || '').trim(),
+    locality: String(details.locality || '').trim(),
+    areaSqFt: Math.max(0, Number(details.areaSqFt) || 0),
+    vehicleType: String(details.vehicleType || '').trim(),
+    model: String(details.model || '').trim(),
+    purchaseYear: Number(details.purchaseYear) || new Date().getFullYear(),
+    purchasePrice: Math.max(0, Math.round(Number(details.purchasePrice) || 0)),
+    currentEstimatedValue: Math.max(0, Math.round(Number(details.currentEstimatedValue) || 0))
+  };
+
+  // Tier 1: Personal Gemini API key
+  if (mode === 'personal') {
+    const today = new Date().toISOString().slice(0, 10);
+    const marketGuidance = normalizedType === 'real_estate'
+      ? 'Calibrate for realistic Indian real estate markets (tier-1/2/3 locality benchmarks, ₹/sq.ft. norms, plot vs house/flat differences, historical appreciation).'
+      : 'Calibrate for realistic Indian used two-wheeler and car resale markets (age depreciation, brand resale demand, condition).';
+    const systemInstruction = [
+      'You are PriBudget Valuation AI for Indian household assets (currency: INR ₹).',
+      marketGuidance,
+      'Return strict JSON with low, mid, high, estimatedValue (equal to mid), summary (2 crisp lines max), basis, and asOf (YYYY-MM-DD).',
+      `Today: ${today}. Indicative estimate only.`
+    ].join('\n');
+
+    const raw = await callGeminiStructured({
+      systemInstruction,
+      input: JSON.stringify({ assetType: normalizedType, details: cleanDetails }),
+      schema: ESTIMATE_SCHEMA
+    });
+    return { ok: true, estimate: normalizeMarketEstimate(raw, 'gemini') };
+  }
+
+  // Tier 2: Built-in PriBudget AI proxy (/api/ai)
+  const proxied = await callBuiltInProxy({
+    task: 'estimate_value',
+    assetType: normalizedType,
+    details: cleanDetails
   });
-
-  return { ...result, source: 'gemini' };
+  return {
+    ok: true,
+    estimate: normalizeMarketEstimate(proxied.data, 'builtin'),
+    model: proxied.model || ''
+  };
 }
 
 // --- Offline Smart Bank SMS & CSV Parser ---

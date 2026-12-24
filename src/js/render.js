@@ -19,7 +19,16 @@ import {
   vehicleTypeLabel,
   viewerLabel
 } from './access.js';
-import { GEMINI_MODELS, getGeminiApiKey, getGeminiModel, hasGeminiKey } from './ai.js';
+import {
+  GEMINI_MODELS,
+  getAiProxyUrl,
+  getAiRoutingMode,
+  getBuiltInAiStatus,
+  getGeminiApiKey,
+  getGeminiModel,
+  hasGeminiKey,
+  isCloudAiAvailable
+} from './ai.js';
 import {
   calculateInsuranceMonthlyReserve,
   calculatePropertyValuation,
@@ -477,6 +486,7 @@ function renderPropertyCard(property, loans) {
         <span>${escapeHtml(t(val.hasManualOverride ? 'assetManualValueLabel' : 'assetEstValueLabel'))}</span>
         <strong class="money">${formatINR(val.currentValue)}</strong>
         ${val.purchasePrice > 0 ? `<small class="${appTone}">${appSign}${val.appreciationPercent.toFixed(1)}% · ${escapeHtml(t('assetSinceYear', { year: val.purchaseYear }))}</small>` : `<small>${escapeHtml(t('assetTapReviewHint'))}</small>`}
+        ${property.lastEstimatedAt ? `<small class="ai-est-stamp">${iconSvg('sparkles')} ${escapeHtml(t('assetLastEstimatedOn', { date: property.lastEstimatedAt }))}</small>` : ''}
       </div>
       <div class="valuation-stat">
         <span>${escapeHtml(t('assetNetEquityLabel'))}</span>
@@ -523,6 +533,7 @@ function renderVehicleCard(vehicle) {
         <span>${escapeHtml(t(val.hasManualOverride ? 'assetManualValueLabel' : 'assetResaleEstLabel'))}</span>
         <strong class="money">${formatINR(val.currentValue)}</strong>
         ${val.purchasePrice > 0 ? `<small class="${depTone}">${depSign}${val.depreciationPercent.toFixed(1)}% · ${escapeHtml(t('assetSinceYear', { year: val.purchaseYear }))}</small>` : `<small>${escapeHtml(t('assetTapReviewHint'))}</small>`}
+        ${vehicle.lastEstimatedAt ? `<small class="ai-est-stamp">${iconSvg('sparkles')} ${escapeHtml(t('assetLastEstimatedOn', { date: vehicle.lastEstimatedAt }))}</small>` : ''}
       </div>
       <div class="valuation-stat">
         <span>${escapeHtml(t('assetPurchasePriceLabel'))}</span>
@@ -1596,37 +1607,70 @@ function renderSettings(context = {}) {
         </details>
       </section>
 
-      <section class="section-card settings-card">
-        <div class="settings-card-head">
-          <span class="settings-icon" aria-hidden="true">${iconSvg('sparkles')}</span>
-          <div>
-            <h2>${escapeHtml(t('aiKeySection'))}</h2>
-            <p class="muted settings-sub">${escapeHtml(t('aiSubtitle'))}</p>
-          </div>
-        </div>
-        <div class="pin-status-row">
-          <span class="pin-status-pill ${hasGeminiKey() ? 'is-enabled' : ''}">${escapeHtml(t(hasGeminiKey() ? 'aiKeyStatusSet' : 'aiKeyStatusEmpty'))}</span>
-          <button class="button button-quiet compact-action" type="button" data-action="open-ai">${iconSvg('sparkles')} ${escapeHtml(t('aiTitle'))}</button>
-        </div>
-        <form class="settings-pin-form" data-form="gemini-key">
-          <label class="field-group">
-            <span>${escapeHtml(t('aiKeyLabel'))}</span>
-            <input class="input" name="apiKey" id="geminiKeyInput" type="password" autocomplete="off" spellcheck="false" value="${escapeHtml(getGeminiApiKey())}" placeholder="${escapeHtml(t('aiKeyPlaceholder'))}" />
-          </label>
-          <label class="field-group">
-            <span>${escapeHtml(t('aiModelLabel'))}</span>
-            <select class="input" name="model" id="geminiModelSelect">
-              ${GEMINI_MODELS.map(m => `<option value="${escapeHtml(m.id)}" ${getGeminiModel() === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}
-            </select>
-          </label>
-          <div class="settings-actions-row">
-            <button class="button button-primary" type="submit">${escapeHtml(t('aiSaveKey'))}</button>
-            <button class="button button-quiet" type="button" data-action="test-gemini-key">${escapeHtml(t('aiTestKey'))}</button>
-            ${hasGeminiKey() ? `<button class="button button-quiet danger-text" type="button" data-action="clear-gemini-key">${escapeHtml(t('aiClearKey'))}</button>` : ''}
-          </div>
-        </form>
-        <p id="geminiTestStatus" class="settings-test-status" role="status" aria-live="polite" hidden></p>
-        <p class="muted settings-footnote">${escapeHtml(t('aiGetKeyText'))} <a class="inline-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">${escapeHtml(t('aiGetKeyLink'))}</a> · ${escapeHtml(t('aiPrivacyNote'))}</p>
+      <section class="section-card settings-card" id="settingsAiSection">
+        ${(() => {
+          const routingMode = getAiRoutingMode();
+          const builtIn = getBuiltInAiStatus();
+          const pillClass = routingMode === 'offline' ? '' : 'is-enabled';
+          const pillText = routingMode === 'personal'
+            ? t('aiPersonalKeyActivePill')
+            : routingMode === 'builtin'
+              ? t('aiBuiltInActivePill')
+              : t('aiKeyStatusEmpty');
+          const expandAdvanced = routingMode !== 'builtin';
+          return `
+            <div class="settings-card-head">
+              <span class="settings-icon" aria-hidden="true">${iconSvg('sparkles')}</span>
+              <div>
+                <h2>${escapeHtml(t('aiKeySection'))}</h2>
+                <p class="muted settings-sub">${escapeHtml(routingMode === 'builtin' ? t('aiBuiltInSubtitle') : t('aiSubtitle'))}</p>
+              </div>
+            </div>
+            <div class="pin-status-row">
+              <span class="pin-status-pill ${pillClass}" id="settingsAiStatusPill">${escapeHtml(pillText)}</span>
+              <button class="button button-quiet compact-action" type="button" data-action="open-ai">${iconSvg('sparkles')} ${escapeHtml(t('aiTitle'))}</button>
+            </div>
+            ${routingMode === 'builtin' ? `<p class="muted settings-footnote ai-builtin-note">${escapeHtml(t('aiBuiltInReadyNote'))}</p>` : ''}
+            <details class="other-bills access-accordion ai-advanced-details" ${expandAdvanced ? 'open' : ''}>
+              <summary>${escapeHtml(t('aiAdvancedToggle'))}</summary>
+              <div class="ai-advanced-body">
+                <form class="settings-pin-form" data-form="gemini-key">
+                  <label class="field-group">
+                    <span>${escapeHtml(t('aiKeyLabel'))}</span>
+                    <input class="input" name="apiKey" id="geminiKeyInput" type="password" autocomplete="off" spellcheck="false" value="${escapeHtml(getGeminiApiKey())}" placeholder="${escapeHtml(t('aiKeyPlaceholder'))}" />
+                  </label>
+                  <label class="field-group">
+                    <span>${escapeHtml(t('aiModelLabel'))}</span>
+                    <select class="input" name="model" id="geminiModelSelect">
+                      ${GEMINI_MODELS.map(m => `<option value="${escapeHtml(m.id)}" ${getGeminiModel() === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}
+                    </select>
+                  </label>
+                  <div class="settings-actions-row">
+                    <button class="button button-primary" type="submit">${escapeHtml(t('aiSaveKey'))}</button>
+                    <button class="button button-quiet" type="button" data-action="test-gemini-key">${escapeHtml(t('aiTestKey'))}</button>
+                    ${hasGeminiKey() ? `<button class="button button-quiet danger-text" type="button" data-action="clear-gemini-key">${escapeHtml(t('aiClearKey'))}</button>` : ''}
+                  </div>
+                </form>
+                <p id="geminiTestStatus" class="settings-test-status" role="status" aria-live="polite" hidden></p>
+                <p class="muted settings-footnote">${escapeHtml(t('aiGetKeyText'))} <a class="inline-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">${escapeHtml(t('aiGetKeyLink'))}</a> · ${escapeHtml(t('aiPrivacyNote'))}</p>
+
+                <form class="settings-pin-form ai-proxy-form" data-form="ai-proxy-url">
+                  <label class="field-group">
+                    <span>${escapeHtml(t('aiProxyUrlLabel'))}<small>${escapeHtml(t('aiProxyUrlHint'))}</small></span>
+                    <input class="input" name="proxyUrl" id="aiProxyUrlInput" type="url" autocomplete="off" spellcheck="false" value="${escapeHtml(getAiProxyUrl())}" placeholder="${escapeHtml(t('aiProxyUrlPlaceholder'))}" />
+                  </label>
+                  <div class="settings-actions-row">
+                    <button class="button button-quiet" type="submit">${escapeHtml(t('aiSaveProxyBtn'))}</button>
+                    <button class="button button-quiet" type="button" data-action="test-ai-proxy">${escapeHtml(t('aiTestProxyBtn'))}</button>
+                    ${getAiProxyUrl() ? `<button class="button button-quiet danger-text" type="button" data-action="clear-ai-proxy">${escapeHtml(t('aiClearProxyBtn'))}</button>` : ''}
+                  </div>
+                </form>
+                <p id="aiProxyTestStatus" class="settings-test-status" role="status" aria-live="polite" hidden></p>
+                ${builtIn.checked && builtIn.available ? `<p class="muted settings-footnote">${escapeHtml(t('aiProxyDetectedAt', { endpoint: builtIn.endpoint }))}</p>` : ''}
+              </div>
+            </details>
+          `;
+        })()}
       </section>
 
       <section class="section-card settings-card">
@@ -1683,6 +1727,7 @@ function actionBadgeLabel(action) {
     add_asset: 'ADD ASSET',
     add_bill: 'ADD BILL',
     edit_bill: 'EDIT BILL',
+    add_insurance: 'ADD INSURANCE',
     add_expense: 'LOG EXPENSE',
     log_emi: 'LOG EMI',
     log_part_payment: 'PART-PAYMENT'
@@ -1700,6 +1745,13 @@ function renderActionFieldsHtml(proposal) {
   if (proposal.matchName) push(t('name'), proposal.matchName);
   if (fields.title) push(t('loanName'), fields.title);
   if (fields.name && fields.name !== proposal.matchName) push(t('name'), fields.name);
+  if (fields.policyName) push(t('insPolicyNameLabel'), fields.policyName);
+  if (fields.insurer) push(t('insInsurerLabel'), fields.insurer);
+  if (fields.policyType) push(t('insPolicyTypeLabel'), insuranceTypeLabel(fields.policyType));
+  if (fields.sumAssured !== undefined) push(t('insSumAssured'), formatINR(fields.sumAssured));
+  if (fields.premiumAmount !== undefined) push(t('insPremiumLabel'), formatINR(fields.premiumAmount));
+  if (fields.billingCycle) push(t('insBillingCycleLabel'), billingCycleLabel(fields.billingCycle));
+  if (fields.renewalDate) push(t('insRenewalDate'), fields.renewalDate);
   if (fields.lender) push(t('lenderName'), fields.lender);
   if (fields.loanType) push(t('loanType'), loanTypeLabel(fields.loanType));
   if (fields.assetType) push(t('assetType'), assetTypeLabel(fields.assetType));
@@ -1739,7 +1791,11 @@ export function renderAiMessagesHtml(messages = []) {
       return `<div class="ai-bubble ai-bubble-user"><p>${escapeHtml(msg.text)}</p></div>`;
     }
     const proposal = msg.proposal || {};
-    const sourceBadge = msg.source === 'gemini' ? t('aiSourceGemini') : t('aiSourceOffline');
+    const sourceBadge = msg.source === 'gemini'
+      ? t('aiSourceGemini')
+      : msg.source === 'builtin'
+        ? t('aiSourceBuiltin')
+        : t('aiSourceOffline');
     if (proposal.action === 'answer_question') {
       return `<div class="ai-bubble ai-bubble-assistant">
         <span class="ai-source-badge">${escapeHtml(sourceBadge)}</span>
@@ -1814,14 +1870,21 @@ export function renderAiImportPreviewHtml(items = []) {
 }
 
 export function renderAiDrawerHtml({ tab = 'chat', messages = [], importItems = [], hasSearchedImport = false, smsDraft = '', enhanceWithGemini = false } = {}) {
-  const connected = hasGeminiKey();
+  const routingMode = getAiRoutingMode();
+  const connected = isCloudAiAvailable();
+  const hasPersonalKey = hasGeminiKey();
+  const modeLabel = routingMode === 'personal'
+    ? t('aiModeGemini')
+    : routingMode === 'builtin'
+      ? t('aiModeBuiltin')
+      : t('aiModeOffline');
   return `
     <div class="dialog-body ai-dialog-body">
       <div class="dialog-head">
         <div>
           <div class="ai-head-badges">
             <p class="eyebrow">${escapeHtml(t('appName'))}</p>
-            <span class="ai-mode-pill ${connected ? 'is-connected' : ''}">${escapeHtml(t(connected ? 'aiModeGemini' : 'aiModeOffline'))}</span>
+            <span class="ai-mode-pill ${connected ? 'is-connected' : ''}" id="aiDrawerModePill">${escapeHtml(modeLabel)}</span>
           </div>
           <h2>${escapeHtml(t('aiTitle'))}</h2>
         </div>
@@ -1852,7 +1915,7 @@ export function renderAiDrawerHtml({ tab = 'chat', messages = [], importItems = 
             <button class="button button-quiet compact-action" type="button" data-action="ai-trigger-csv">${iconSvg('sheet')} ${escapeHtml(t('aiCsvUpload'))}</button>
             <input type="file" id="aiCsvInput" class="hidden" accept=".csv,text/csv" />
           </div>
-          ${connected ? `
+          ${hasPersonalKey ? `
             <label class="check-row compact-check-row ai-enhance-row">
               <span>${escapeHtml(t('aiEnhanceGemini'))}</span>
               <input type="checkbox" id="aiEnhanceToggle" ${enhanceWithGemini ? 'checked' : ''} />

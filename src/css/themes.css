@@ -3574,6 +3574,165 @@ form[data-form="pin-change"] .field-grid {
   }
 }
 
+/* Sprint 3: Built-In AI Proxy & 1-Tap Market Valuation */
+.ai-est-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 600;
+  margin-top: 2px;
+}
+.ai-est-stamp .inline-icon {
+  width: 12px;
+  height: 12px;
+}
+.ai-valuation-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px;
+  margin: 0 0 14px;
+  border: 1px solid var(--accent-border);
+  border-radius: 12px;
+  background: var(--accent-wash);
+}
+.ai-valuation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ai-valuation-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+.ai-valuation-title .inline-icon {
+  color: var(--accent);
+}
+.ai-fetch-est-btn {
+  width: 100%;
+  justify-content: center;
+  background: var(--card);
+  border-color: var(--accent-border);
+  color: var(--accent);
+  font-weight: 600;
+}
+.ai-fetch-est-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+.ai-val-error {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--negative);
+  font-weight: 600;
+}
+.ai-range-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+.ai-range-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.ai-range-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--subtle);
+  text-align: center;
+  min-width: 0;
+}
+.ai-range-cell.is-mid {
+  background: var(--accent-wash);
+  border: 1px solid var(--accent-border);
+}
+.ai-range-cell span {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.ai-range-cell strong {
+  font-size: 0.86rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.ai-range-cell.is-mid strong {
+  color: var(--accent);
+}
+.ai-val-summary {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.ai-val-meta {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ai-val-disclaimer {
+  margin: 0;
+  font-size: 0.71rem;
+  line-height: 1.35;
+  color: var(--muted);
+  font-style: italic;
+}
+.ai-apply-est-btn {
+  width: 100%;
+  justify-content: center;
+}
+.ai-val-offline-note {
+  margin: 0;
+  background: var(--card);
+}
+.ai-builtin-note {
+  margin: 0 0 8px;
+}
+.ai-advanced-details {
+  margin-top: 8px;
+}
+.ai-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+}
+.ai-proxy-form {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 480px) {
+  .ai-range-grid {
+    grid-template-columns: 1fr;
+  }
+  .ai-range-cell {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    text-align: left;
+    padding: 8px 10px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
