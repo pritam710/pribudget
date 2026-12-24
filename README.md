@@ -111,7 +111,7 @@ Visit:
 
 - **Frontend:** Vanilla HTML5, CSS3 custom properties (3 themes, responsive grid, zero inline styles), native ES Modules
 - **Storage & Crypto:** `localStorage` / `sessionStorage`, Web Crypto API (`PBKDF2-SHA256`), WebAuthn Platform Authenticators
-- **PWA:** Service Worker (`pribudget-shell-v10`), Web App Manifest, Network-Only `/api/` & `/.well-known/`
+- **PWA:** Service Worker (`pribudget-shell-v11`), Web App Manifest, Network-Only `/api/` & `/.well-known/`
 - **Serverless AI:** Zero-dependency Node.js handler (`api/ai.js`) using native `fetch()` + Gemini 2.5 Flash / Flash-Lite fallback
 - **Optional Cloud:** Supabase Auth & PostgreSQL with Row-Level Security
 

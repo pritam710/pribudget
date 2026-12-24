@@ -175,7 +175,7 @@ highlightPlatformGuide();
 updateInstallButtonState();
 
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
-  });
+  const registerSw = () => navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  if (document.readyState === 'complete') registerSw();
+  else window.addEventListener('load', registerSw, { once: true });
 }

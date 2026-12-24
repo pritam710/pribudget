@@ -9,11 +9,57 @@
   "background_color": "#f5f7fa",
   "theme_color": "#1F5E3B",
   "lang": "en-IN",
+  "dir": "ltr",
+  "orientation": "any",
+  "categories": ["finance", "productivity"],
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
+  "prefer_related_applications": false,
   "icons": [
     { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
     { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "./assets/pribudget-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "screenshots": [
+    {
+      "src": "./docs/screenshots/overview-desktop.png",
+      "sizes": "2560x1600",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "PriBudget desktop overview dashboard"
+    },
+    {
+      "src": "./docs/screenshots/mobile-view.png",
+      "sizes": "750x1624",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "PriBudget mobile personal finance ledger"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Overview",
+      "short_name": "Overview",
+      "description": "View net worth, monthly cashflow, and summary",
+      "url": "./index.html#overview",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Bills & Expenses",
+      "short_name": "Bills",
+      "description": "Manage bills, checklists, and monthly expenses",
+      "url": "./index.html#bills",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
+      "name": "Loans & EMIs",
+      "short_name": "Loans",
+      "description": "Track loans, EMIs, and prepayment simulations",
+      "url": "./index.html#loans",
+      "icons": [{ "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    }
   ]
 }
