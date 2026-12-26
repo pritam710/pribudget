@@ -9,20 +9,20 @@
 **Net Worth · Cashflow · Bank-Grade Loan Math · Asset Valuation · Insurances · EN / हिन्दी / मराठी**
 
 <p>
-  <a href="https://pribudget.vercel.app"><img src="https://img.shields.io/badge/Live%20App-pribudget.vercel.app-1F5E3B?style=flat-square" alt="Live App" /></a>
-  <a href="https://pribudget.vercel.app/download.html"><img src="https://img.shields.io/badge/Download%20App-PWA%20%26%20APK-164A2E?style=flat-square" alt="Download App" /></a>
+  <a href="https://pribudget.pages.dev"><img src="https://img.shields.io/badge/Live%20App-pribudget.pages.dev-1F5E3B?style=flat-square" alt="Live App" /></a>
+  <a href="https://pribudget.pages.dev/download.html"><img src="https://img.shields.io/badge/Download%20App-PWA%20%26%20APK-164A2E?style=flat-square" alt="Download App" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-059669?style=flat-square" alt="License Apache-2.0" /></a>
-  <a href="https://pribudget.vercel.app/download.html"><img src="https://img.shields.io/badge/PWA-Ready%20%26%20Offline-0F766E?style=flat-square" alt="PWA Ready" /></a>
+  <a href="https://pribudget.pages.dev/download.html"><img src="https://img.shields.io/badge/PWA-Ready%20%26%20Offline-0F766E?style=flat-square" alt="PWA Ready" /></a>
   <a href="./src/js/app.js"><img src="https://img.shields.io/badge/Dependencies-Zero-334155?style=flat-square" alt="Zero Dependencies" /></a>
   <a href="./src/js/i18n.js"><img src="https://img.shields.io/badge/Languages-EN%20%7C%20HI%20%7C%20MR-1F5E3B?style=flat-square" alt="EN HI MR" /></a>
 </p>
 
 <p>
-  <a href="https://pribudget.vercel.app/download.html"><strong>Download &amp; Install App</strong></a>
+  <a href="https://pribudget.pages.dev/download.html"><strong>Download &amp; Install App</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://pribudget.vercel.app"><strong>Launch Web App</strong></a>
+  <a href="https://pribudget.pages.dev"><strong>Launch Web App</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://pribudget.vercel.app/index.html?mode=demo"><strong>Try Live Demo</strong></a>
+  <a href="https://pribudget.pages.dev/index.html?mode=demo"><strong>Try Live Demo</strong></a>
   &nbsp;·&nbsp;
   <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fpritam710%2Fpribudget&env=GEMINI_API_KEY&envDescription=Optional%20Google%20AI%20Studio%20key%20for%20Built-In%20AI%20%26%20market%20estimates&project-name=pribudget&repository-name=pribudget"><img src="https://vercel.com/button" alt="Deploy Your Own on Vercel" height="22" align="absmiddle" /></a>
 </p>
@@ -112,7 +112,7 @@ Visit:
 
 - **Frontend:** Vanilla HTML5, CSS3 custom properties (3 themes, responsive grid, zero inline styles), native ES Modules
 - **Storage & Crypto:** Offline-first `localStorage` cache + Supabase Auth/PostgreSQL sync, Web Crypto API (`PBKDF2-SHA256`), WebAuthn Platform Authenticators
-- **PWA:** Service Worker (`pribudget-shell-v12`), Web App Manifest, Network-Only `/api/` & `/.well-known/`, local `./assets/upi-qr.svg`
+- **PWA:** Service Worker (`pribudget-shell-v13`), Web App Manifest, Network-Only `/api/` & `/.well-known/`, local `./assets/upi-qr.svg`
 - **Serverless AI:** Zero-dependency Cloudflare Pages Function (`functions/api/ai.js`) and Vercel fallback (`api/ai.js`) using Gemini 2.5 Flash / Flash-Lite fallback
 - **Cloud Sync:** Supabase Auth & PostgreSQL with Row-Level Security (`auth.uid() = user_id`)
 

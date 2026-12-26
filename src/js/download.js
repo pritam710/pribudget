@@ -3,7 +3,7 @@ import { setLanguage, t, translateDom } from './i18n.js';
 import { renderLegalDialog } from './legal.js';
 import { getSavedLanguage, getSavedTheme, saveLanguagePreference } from './security.js';
 
-const SHARE_URL = 'https://pribudget.vercel.app/download.html';
+const SHARE_URL = 'https://pribudget.pages.dev/download.html';
 const installBtn = document.getElementById('installAppBtn');
 const installBtnLabel = document.getElementById('installAppBtnLabel');
 const installFeedback = document.getElementById('installFeedback');
