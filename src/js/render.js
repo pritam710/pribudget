@@ -34,10 +34,17 @@ import {
   calculateInsuranceMonthlyReserve,
   calculatePropertyValuation,
   calculateVehicleValuation,
+  formatDateTimeDisplay,
   formatMonthLabel,
   formatPayoffDate,
+  formatShortDateDisplay,
+  getDueReminders,
   getMonthKey,
+  getReminderStatus,
   getRenewalStatus,
+  getShortLoanPaidTotal,
+  getShortLoanRemaining,
+  isLendingIncome,
   normalizeLoan,
   shouldShowMonthCloseReminder,
   simulateAmortization,
@@ -294,7 +301,102 @@ function monthCloseReminderHtml() {
   </aside>`;
 }
 
-function renderOverview() {
+function reminderStatusBadgesHtml(collection, item) {
+  const locale = state.language || 'en';
+  const info = getReminderStatus(collection, item);
+  const parts = [];
+  if (info.status === 'due_today') {
+    parts.push(`<span class="reminder-pill is-today">${iconSvg('bell')} ${escapeHtml(t('reminderBadgeDueToday'))}</span>`);
+  } else if (info.status === 'overdue') {
+    parts.push(`<span class="reminder-pill is-overdue">${iconSvg('clock')} ${escapeHtml(t('reminderBadgeOverdue'))}</span>`);
+  } else if (info.status === 'scheduled' && info.nextDate) {
+    parts.push(`<span class="reminder-pill is-scheduled">${iconSvg('bell')} ${escapeHtml(t('reminderBadgeNext', { when: formatDateTimeDisplay(info.nextDate, locale) }))}</span>`);
+  }
+  if (item?.lastRemindedAt) {
+    parts.push(`<span class="reminder-pill is-muted">${iconSvg('send')} ${escapeHtml(t('reminderBadgeLast', { when: formatShortDateDisplay(item.lastRemindedAt, locale) }))}</span>`);
+  }
+  return parts.length ? `<div class="reminder-badges">${parts.join('')}</div>` : '';
+}
+
+function recordReminderActionsHtml(collection, item, { isSettled = false } = {}) {
+  if (state.viewerRole !== 'self') return '';
+  if (isSettled) return '';
+  return `<div class="record-quick-actions">
+    <button class="button button-quiet compact-action" type="button" data-action="open-reminder" data-collection="${escapeHtml(collection)}" data-id="${escapeHtml(item.id)}">${iconSvg('bell')} ${escapeHtml(t('remindBtn'))}</button>
+    <button class="button button-primary compact-action" type="button" data-action="open-payment" data-collection="${escapeHtml(collection)}" data-id="${escapeHtml(item.id)}">${iconSvg('checkCircle')} ${escapeHtml(t('recordPaymentBtn'))}</button>
+  </div>`;
+}
+
+function paymentHistoryHtml(collection, item) {
+  const history = Array.isArray(item?.paymentHistory) ? item.paymentHistory : [];
+  if (!history.length) return '';
+  const locale = state.language || 'en';
+  const canEdit = state.viewerRole === 'self';
+  const rows = history.map(entry => {
+    const when = formatDateTimeDisplay(entry.paidAt, locale);
+    const noteHtml = entry.note ? `<small class="payment-log-note">${escapeHtml(entry.note)}</small>` : '';
+    const deleteBtn = canEdit
+      ? `<button class="icon-button icon-button-danger payment-log-delete" type="button" data-action="delete-payment" data-collection="${escapeHtml(collection)}" data-id="${escapeHtml(item.id)}" data-payment-id="${escapeHtml(entry.id)}" aria-label="${escapeHtml(t('paymentUndoBtn'))}" title="${escapeHtml(t('paymentUndoBtn'))}">${iconSvg('trash')}</button>`
+      : '';
+    return `<li class="payment-log-item">
+      <div class="payment-log-copy">
+        <strong class="money">${formatINR(entry.amount)}</strong>
+        <span class="payment-log-when">${escapeHtml(when)}</span>
+        ${noteHtml}
+      </div>
+      ${deleteBtn}
+    </li>`;
+  }).join('');
+  return `<details class="payment-history-accordion">
+    <summary>${iconSvg('clock')} <span>${escapeHtml(t('paymentHistoryToggle', { count: history.length }))}</span></summary>
+    <ul class="payment-log-list">${rows}</ul>
+  </details>`;
+}
+
+function dueRemindersBannerHtml(context = {}) {
+  if (context.dueRemindersDismissed) return '';
+  const dueList = getDueReminders(state, canViewerSee);
+  if (!dueList.length) return '';
+  const locale = state.language || 'en';
+  const rows = dueList.map(entry => {
+    const badgeClass = entry.status === 'overdue' ? 'is-overdue' : 'is-today';
+    const badgeText = t(entry.status === 'overdue' ? 'reminderBadgeOverdue' : 'reminderBadgeDueToday');
+    const whenText = entry.scheduledDate ? formatDateTimeDisplay(entry.scheduledDate, locale) : '';
+    const actions = state.viewerRole === 'self'
+      ? `<div class="due-reminder-item-actions">
+          <button type="button" class="button button-quiet compact-action" data-action="open-reminder" data-collection="${escapeHtml(entry.collection)}" data-id="${escapeHtml(entry.id)}">${iconSvg('bell')} ${escapeHtml(t('remindersDueSendBtn'))}</button>
+          <button type="button" class="button button-primary compact-action" data-action="open-payment" data-collection="${escapeHtml(entry.collection)}" data-id="${escapeHtml(entry.id)}">${iconSvg('checkCircle')} ${escapeHtml(t('markPaidBtn'))}</button>
+        </div>`
+      : '';
+    return `<div class="due-reminder-item">
+      <div class="due-reminder-copy">
+        <div class="due-reminder-head">
+          <span class="reminder-pill ${badgeClass}">${escapeHtml(badgeText)}</span>
+          <strong>${escapeHtml(itemDisplayName(entry.item))}</strong>
+          <b class="money due-reminder-amt">${formatINR(entry.amount)}</b>
+        </div>
+        ${whenText ? `<small class="muted">${escapeHtml(whenText)}</small>` : ''}
+      </div>
+      ${actions}
+    </div>`;
+  }).join('');
+
+  return `<aside class="due-reminders-banner" role="region" aria-label="${escapeHtml(t('remindersDueTitle'))}">
+    <div class="due-reminders-top">
+      <div class="due-reminders-title">
+        ${iconSvg('bell')}
+        <div>
+          <strong>${escapeHtml(t('remindersDueTitle'))}</strong>
+          <small>${escapeHtml(t('remindersDueSub', { count: dueList.length }))}</small>
+        </div>
+      </div>
+      <button type="button" class="helper-tip-close" data-action="dismiss-due-reminders" aria-label="${escapeHtml(t('tipDismiss'))}">×</button>
+    </div>
+    <div class="due-reminders-list">${rows}</div>
+  </aside>`;
+}
+
+function renderOverview(context = {}) {
   const totals = getTotals();
   const incomes = totals.incomes.slice(0, 4);
   const loans = totals.loans.slice(0, 4);
@@ -311,6 +413,7 @@ function renderOverview() {
   const billsAndInsOutflow = totals.paidBillsTotal + totals.paidInsurancesTotal + totals.dailyExpensesTotal;
 
   return `
+    ${dueRemindersBannerHtml(context)}
     ${monthCloseReminderHtml()}
     <section class="home-summary-card" aria-label="${escapeHtml(t('monthlySummary'))}">
       <p class="eyebrow">${escapeHtml(t('overviewEyebrow'))} · ${escapeHtml(activeMonthLabel)}</p>
@@ -439,10 +542,12 @@ function renderIncomes(context = {}) {
   const incomes = getTotals().incomes;
   const add = `<button class="button button-primary" type="button" data-action="add-income">＋ ${escapeHtml(t('addIncome'))}</button>`;
   return `${heading('navIncome', 'incomeTitle', 'incomeIntro', add)}
+    ${dueRemindersBannerHtml(context)}
     ${helperTipHtml('incomes', 'tipIncome', context)}
     <section class="card-grid">${incomes.length ? incomes.map(income => {
       const total = monthlyIncome(income);
-      const rate = income.type === 'lending' && income.principal > 0 ? (total / income.principal * 100).toFixed(2) : '';
+      const isLending = isLendingIncome(income);
+      const rate = isLending && income.principal > 0 ? (total / income.principal * 100).toFixed(2) : '';
       return `<article class="card income-card ${income.isStarter ? 'is-starter' : ''}">
         <div class="card-top">
           <div>
@@ -452,6 +557,7 @@ function renderIncomes(context = {}) {
             </div>
             <h2>${escapeHtml(itemDisplayName(income))}</h2>
             ${income.notes ? `<p class="card-subtitle">${escapeHtml(income.notes)}</p>` : ''}
+            ${isLending ? reminderStatusBadgesHtml('incomes', income) : ''}
           </div>
           ${itemActionButtons('incomes', income.id, 'edit-income')}
         </div>
@@ -461,6 +567,7 @@ function renderIncomes(context = {}) {
           ${income.type === 'rental' ? `${moneyStepper({ collection: 'incomes', id: income.id, field: 'baseRent', label: 'baseRent', value: income.baseRent, step: 500 })}${moneyStepper({ collection: 'incomes', id: income.id, field: 'tenantLightBill', label: 'tenantLight', value: income.tenantLightBill, step: 100 })}` : ''}
           ${income.type === 'direct' ? moneyStepper({ collection: 'incomes', id: income.id, field: 'monthlyAmount', label: 'monthlyAmount', value: income.monthlyAmount, step: 1000 }) : ''}
         </div>${income.type === 'rental' ? `<p class="calculation-note">${escapeHtml(t('rentCalculation', { rent: formatINR(income.baseRent), bill: formatINR(income.tenantLightBill) }))}</p>` : ''}
+        ${isLending ? `${recordReminderActionsHtml('incomes', income)}${paymentHistoryHtml('incomes', income)}` : ''}
         ${accessFooter('incomes', income)}
       </article>`;
     }).join('') : emptyState()}</section>`;
@@ -704,6 +811,7 @@ function renderLoans(simStateMap, context = {}) {
           : '';
 
     const isEmiPaidThisMonth = totals.paidEmiIds?.has(String(loan.id));
+    const isLoanSettled = loan.originalPrincipal > 0 && loan.outstandingBalance <= 0;
     return `<article class="card loan-card ${loan.isStarter ? 'is-starter' : ''}" data-loan-card="${escapeHtml(loan.id)}">
       <div class="loan-head">
         <span class="loan-sticker">${iconSvg(loan.icon)}</span>
@@ -715,6 +823,7 @@ function renderLoans(simStateMap, context = {}) {
             ${starterBadge(loan)}
           </div>
           <h2>${escapeHtml(itemDisplayName(loan))}</h2>
+          ${reminderStatusBadgesHtml('loans', loan)}
         </div>
         ${itemActionButtons('loans', loan.id, 'edit-loan')}
       </div>
@@ -743,6 +852,9 @@ function renderLoans(simStateMap, context = {}) {
       </div>
 
       <progress class="progress-track" value="${percent}" max="100" aria-label="${escapeHtml(t('percentPaid', { percent }))}"></progress>
+
+      ${recordReminderActionsHtml('loans', loan, { isSettled: isLoanSettled })}
+      ${paymentHistoryHtml('loans', loan)}
 
       <div class="loan-actions">
         <button class="button button-quiet" type="button" data-action="toggle-loan" data-id="${escapeHtml(loan.id)}">
@@ -815,21 +927,34 @@ function renderLoans(simStateMap, context = {}) {
     const statusText = item.settledAt ? t('timelineSettled') : dueStatus === 'timeline-overdue' ? t('timelineOverdue') : dueStatus === 'timeline-today' ? t('timelineDueToday') : '';
     const dateLabel = Number.isNaN(due.getTime()) ? item.dueDate : new Intl.DateTimeFormat(`${state.language || 'en'}-IN`, { day: 'numeric', month: 'short', year: 'numeric' }).format(due);
     const isGiven = item.direction === 'given';
+    const paidTotal = getShortLoanPaidTotal(item);
+    const remaining = getShortLoanRemaining(item);
     const statusBadge = statusText ? `<span class="timeline-status ${dueStatus}">${escapeHtml(statusText)}</span>` : '';
     const notes = item.notes ? `<p>${escapeHtml(item.notes)}</p>` : '';
-    const settleButton = item.settledAt ? '' : `<button class="button button-primary compact-action" type="button" data-action="settle-short-loan" data-id="${escapeHtml(item.id)}">${escapeHtml(t('timelineMarkSettled'))}</button>`;
-    return `<article class="timeline-item ${item.settledAt ? 'is-settled' : ''}">
+    const partialLine = paidTotal > 0 && !item.settledAt
+      ? `<small class="timeline-remaining">${escapeHtml(t('remainingAfterPayments', { amount: formatINR(remaining), paid: formatINR(paidTotal) }))}</small>`
+      : '';
+    const remindButton = !item.settledAt && state.viewerRole === 'self'
+      ? `<button class="button button-quiet compact-action" type="button" data-action="open-reminder" data-collection="shortLoans" data-id="${escapeHtml(item.id)}">${iconSvg('bell')} ${escapeHtml(t('remindBtn'))}</button>`
+      : '';
+    const payButton = !item.settledAt && state.viewerRole === 'self'
+      ? `<button class="button button-primary compact-action" type="button" data-action="open-payment" data-collection="shortLoans" data-id="${escapeHtml(item.id)}">${iconSvg('checkCircle')} ${escapeHtml(t('recordPaymentBtn'))}</button>`
+      : '';
+    return `<article class="timeline-item ${item.settledAt ? 'is-settled' : ''}" data-short-loan-card="${escapeHtml(item.id)}">
       <span class="timeline-dot" aria-hidden="true"></span>
       <div class="timeline-copy">
         <div class="timeline-meta"><span class="timeline-kind ${isGiven ? 'kind-given' : 'kind-borrowed'}">${escapeHtml(t(isGiven ? 'timelineGiven' : 'timelineBorrowed'))}</span>${statusBadge}</div>
-        <h3>${escapeHtml(item.personName)}</h3>${notes}<small class="timeline-date">${escapeHtml(t('timelineDueDate'))}: ${escapeHtml(dateLabel)}</small>
+        <h3>${escapeHtml(item.personName)}</h3>${notes}<small class="timeline-date">${escapeHtml(t('timelineDueDate'))}: ${escapeHtml(dateLabel)}</small>${partialLine}
+        ${reminderStatusBadgesHtml('shortLoans', item)}
+        ${paymentHistoryHtml('shortLoans', item)}
       </div>
-      <strong class="timeline-amount money ${isGiven ? 'amount-given' : 'amount-borrowed'}">${isGiven ? '+' : '−'}${formatINR(item.amount)}</strong>
-      <div class="timeline-actions">${settleButton}<button class="icon-button icon-button-danger" type="button" data-action="delete-item" data-collection="shortLoans" data-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(t('delete'))}">${iconSvg('trash')}</button></div>
+      <strong class="timeline-amount money ${isGiven ? 'amount-given' : 'amount-borrowed'}">${isGiven ? '+' : '−'}${formatINR(remaining > 0 ? remaining : item.amount)}</strong>
+      <div class="timeline-actions">${remindButton}${payButton}<button class="icon-button icon-button-danger" type="button" data-action="delete-item" data-collection="shortLoans" data-id="${escapeHtml(item.id)}" aria-label="${escapeHtml(t('delete'))}">${iconSvg('trash')}</button></div>
     </article>`;
   }).join('') : `<p class="muted timeline-empty">${escapeHtml(t('timelineEmpty'))}</p>`;
 
   return `${heading('navLoans', 'loanTitle', 'loanIntro', add)}
+    ${dueRemindersBannerHtml(context)}
     ${helperTipHtml('loans', 'tipLoans', context)}
     <section class="bill-summary">
       ${amountCard('totalDebt', totals.totalDebt, '', totals.totalDebt > 0 ? 'metric-negative' : '')}

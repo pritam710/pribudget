@@ -673,3 +673,348 @@ export function shouldShowMonthCloseReminder({
   return { show: hasPrevData, monthKey: prevMonthKey };
 }
 
+/* Reminders, Scheduling, Manual Payment Logging & .ics Export */
+
+export function isLendingIncome(income) {
+  return Boolean(income && (income.type === 'lending' || (Number(income.principal) || 0) > 0));
+}
+
+export function getShortLoanPaidTotal(item) {
+  const history = Array.isArray(item?.paymentHistory) ? item.paymentHistory : [];
+  return history.reduce((sum, entry) => sum + Math.max(0, Math.round(Number(entry?.amount) || 0)), 0);
+}
+
+export function getShortLoanRemaining(item) {
+  const total = Math.max(0, Math.round(Number(item?.amount) || 0));
+  const paid = getShortLoanPaidTotal(item);
+  if (item?.settledAt && paid === 0) return 0;
+  return Math.max(0, total - paid);
+}
+
+export function applyCustomLoanPayment(rawLoan, amountPaidInput) {
+  const loan = normalizeLoan(rawLoan);
+  const amount = Math.max(0, Math.round(Number(amountPaidInput) || 0));
+  const r = effectiveMonthlyRate(loan.annualRate, loan.compounding);
+  let interestPortion = 0;
+
+  if (loan.loanType === 'flat') {
+    const baseP = loan.originalPrincipal > 0 ? loan.originalPrincipal : loan.outstandingBalance;
+    interestPortion = loan.tenureMonths > 0
+      ? calculateFlatTotalInterest(baseP, loan.annualRate, loan.tenureMonths) / loan.tenureMonths
+      : 0;
+  } else {
+    interestPortion = loan.outstandingBalance * r;
+  }
+
+  const appliedInterest = Math.min(amount, Math.max(0, interestPortion));
+  const principalPortion = Math.min(loan.outstandingBalance, Math.max(0, amount - appliedInterest));
+  const nextBalance = Math.max(0, Math.round(loan.outstandingBalance - principalPortion));
+  return {
+    amount,
+    outstandingBalance: nextBalance,
+    amountPaid: Math.max(0, Math.round(loan.originalPrincipal - nextBalance)),
+    principalPaid: Math.round(principalPortion),
+    interestPaid: Math.round(appliedInterest)
+  };
+}
+
+export function clampDayToMonth(year, monthIndex, day) {
+  const maxDay = new Date(year, monthIndex + 1, 0).getDate();
+  const safeDay = Math.round(Number(day) || 1);
+  return Math.max(1, Math.min(maxDay, safeDay));
+}
+
+export function parseTimeParts(timeStr = '10:00') {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(timeStr || '').trim());
+  if (!match) return { hours: 10, minutes: 0 };
+  return { hours: Number(match[1]), minutes: Number(match[2]) };
+}
+
+export function formatLocalDateInput(date = new Date()) {
+  const d = date instanceof Date ? date : parseLocalDateTime(date) || new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function formatLocalTimeInput(date = new Date()) {
+  const d = date instanceof Date ? date : parseLocalDateTime(date) || new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export function formatLocalDateTimeValue(date = new Date()) {
+  return `${formatLocalDateInput(date)}T${formatLocalTimeInput(date)}`;
+}
+
+export function parseLocalDateTime(value) {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const raw = String(value).trim();
+  const localMatch = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(raw);
+  if (localMatch) {
+    const d = new Date(
+      Number(localMatch[1]),
+      Number(localMatch[2]) - 1,
+      Number(localMatch[3]),
+      Number(localMatch[4] || 0),
+      Number(localMatch[5] || 0),
+      Number(localMatch[6] || 0)
+    );
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function formatDateTimeDisplay(value, locale = 'en') {
+  const d = parseLocalDateTime(value);
+  if (!d) return String(value || '');
+  try {
+    return new Intl.DateTimeFormat(`${locale}-IN`, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    }).format(d);
+  } catch {
+    return `${formatLocalDateInput(d)} ${formatLocalTimeInput(d)}`;
+  }
+}
+
+export function formatShortDateDisplay(value, locale = 'en') {
+  const d = parseLocalDateTime(value);
+  if (!d) return String(value || '');
+  try {
+    return new Intl.DateTimeFormat(`${locale}-IN`, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric'
+    }).format(d);
+  } catch {
+    return formatLocalDateInput(d);
+  }
+}
+
+export function getScheduledDateTimeForCycle(schedule, referenceDate = new Date()) {
+  if (!schedule || !schedule.enabled) return null;
+  const { hours, minutes } = parseTimeParts(schedule.time);
+  if (schedule.repeat === 'monthly') {
+    const year = referenceDate.getFullYear();
+    const month = referenceDate.getMonth();
+    const day = clampDayToMonth(year, month, schedule.dayOfMonth || referenceDate.getDate());
+    return new Date(year, month, day, hours, minutes, 0, 0);
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(schedule.date || '').trim());
+  if (!match) return null;
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), hours, minutes, 0, 0);
+}
+
+function isSameLocalDay(a, b) {
+  return Boolean(a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate());
+}
+
+export function isPaymentSettlingCycle(paymentHistory = [], schedule, scheduledDate, referenceDate = new Date()) {
+  if (!Array.isArray(paymentHistory) || !paymentHistory.length || !scheduledDate) return false;
+  if (schedule?.repeat === 'monthly') {
+    const currentMk = getMonthKey(referenceDate);
+    return paymentHistory.some(entry => {
+      const paidDate = parseLocalDateTime(entry?.paidAt);
+      return paidDate && getMonthKey(paidDate) === currentMk;
+    });
+  }
+  const schedDayKey = formatLocalDateInput(scheduledDate);
+  return paymentHistory.some(entry => {
+    const paidDate = parseLocalDateTime(entry?.paidAt);
+    return paidDate && formatLocalDateInput(paidDate) >= schedDayKey;
+  });
+}
+
+export function getReminderStatus(collection, item, referenceDate = new Date()) {
+  const schedule = item?.reminderSchedule;
+  if (collection === 'shortLoans' && item?.settledAt) {
+    return { status: 'settled', nextDate: null, scheduledDate: null, cycleKey: '' };
+  }
+  if (collection === 'loans') {
+    const orig = Number(item?.originalPrincipal ?? item?.totalNeeded) || 0;
+    const bal = Number(item?.outstandingBalance) || 0;
+    if (orig > 0 && bal <= 0) {
+      return { status: 'settled', nextDate: null, scheduledDate: null, cycleKey: '' };
+    }
+  }
+  if (!schedule || !schedule.enabled) {
+    return { status: 'off', nextDate: null, scheduledDate: null, cycleKey: '' };
+  }
+
+  const scheduledDate = getScheduledDateTimeForCycle(schedule, referenceDate);
+  if (!scheduledDate) {
+    return { status: 'off', nextDate: null, scheduledDate: null, cycleKey: '' };
+  }
+
+  const settled = isPaymentSettlingCycle(item?.paymentHistory || [], schedule, scheduledDate, referenceDate);
+  const cycleKey = `${collection}:${item.id}:${schedule.repeat}:${formatLocalDateInput(scheduledDate)}`;
+
+  if (settled) {
+    if (schedule.repeat === 'monthly') {
+      const nextMonthRef = new Date(referenceDate.getFullYear(), referenceDate.getMonth() + 1, 1);
+      const nextDate = getScheduledDateTimeForCycle(schedule, nextMonthRef);
+      return { status: 'scheduled', nextDate, scheduledDate: nextDate, cycleKey };
+    }
+    return { status: 'settled', nextDate: null, scheduledDate, cycleKey };
+  }
+
+  if (referenceDate.getTime() >= scheduledDate.getTime()) {
+    const isToday = isSameLocalDay(scheduledDate, referenceDate);
+    return {
+      status: isToday ? 'due_today' : 'overdue',
+      nextDate: scheduledDate,
+      scheduledDate,
+      cycleKey
+    };
+  }
+
+  return { status: 'scheduled', nextDate: scheduledDate, scheduledDate, cycleKey };
+}
+
+export function getRecordPendingAmount(collection, item) {
+  if (!item) return 0;
+  if (collection === 'loans') {
+    const norm = normalizeLoan(item);
+    return Math.max(0, Math.round(norm.monthlyEmi || norm.outstandingBalance || 0));
+  }
+  if (collection === 'shortLoans') {
+    return getShortLoanRemaining(item);
+  }
+  if (collection === 'incomes') {
+    const monthly = Math.max(0, Math.round(Number(item.monthlyAmount) || 0));
+    return monthly > 0 ? monthly : Math.max(0, Math.round(Number(item.principal) || 0));
+  }
+  return 0;
+}
+
+export function getDueReminders(stateObj, viewerFilterFn = () => true, referenceDate = new Date()) {
+  const results = [];
+  const pushIfDue = (collection, item) => {
+    if (!item || !viewerFilterFn(item)) return;
+    const info = getReminderStatus(collection, item, referenceDate);
+    if (info.status === 'due_today' || info.status === 'overdue') {
+      results.push({
+        collection,
+        id: item.id,
+        item,
+        status: info.status,
+        scheduledDate: info.scheduledDate,
+        cycleKey: info.cycleKey,
+        amount: getRecordPendingAmount(collection, item)
+      });
+    }
+  };
+
+  (stateObj?.incomes || []).filter(isLendingIncome).forEach(item => pushIfDue('incomes', item));
+  (stateObj?.shortLoans || []).forEach(item => pushIfDue('shortLoans', item));
+  (stateObj?.loans || []).forEach(item => pushIfDue('loans', item));
+
+  results.sort((a, b) => {
+    const rank = s => (s === 'overdue' ? 0 : 1);
+    const diff = rank(a.status) - rank(b.status);
+    if (diff !== 0) return diff;
+    return (a.scheduledDate?.getTime() || 0) - (b.scheduledDate?.getTime() || 0);
+  });
+  return results;
+}
+
+export function normalizePhoneDigits(raw = '', { defaultIndiaPrefix = false } = {}) {
+  const digits = String(raw || '').replace(/\D+/g, '');
+  if (!digits) return '';
+  if (defaultIndiaPrefix && digits.length === 10) return `91${digits}`;
+  return digits;
+}
+
+export function buildWhatsAppUrl(phone, message) {
+  const digits = normalizePhoneDigits(phone, { defaultIndiaPrefix: true });
+  const encoded = encodeURIComponent(String(message || ''));
+  return digits ? `https://wa.me/${digits}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+}
+
+export function buildSmsUrl(phone, message) {
+  const digits = normalizePhoneDigits(phone, { defaultIndiaPrefix: false });
+  const encoded = encodeURIComponent(String(message || ''));
+  return digits ? `sms:${digits}?body=${encoded}` : `sms:?body=${encoded}`;
+}
+
+function escapeIcsText(value = '') {
+  return String(value || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
+function formatIcsLocalDateTime(date) {
+  return `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}T${String(date.getHours()).padStart(2, '0')}${String(date.getMinutes()).padStart(2, '0')}00`;
+}
+
+function formatIcsUtcStamp(date = new Date()) {
+  return `${date.getUTCFullYear()}${String(date.getUTCMonth() + 1).padStart(2, '0')}${String(date.getUTCDate()).padStart(2, '0')}T${String(date.getUTCHours()).padStart(2, '0')}${String(date.getUTCMinutes()).padStart(2, '0')}${String(date.getUTCSeconds()).padStart(2, '0')}Z`;
+}
+
+export function buildReminderIcs({ id = 'item', title = 'PriBudget Reminder', description = '', schedule = {}, referenceDate = new Date() } = {}) {
+  const isMonthly = schedule.repeat === 'monthly';
+  const { hours, minutes } = parseTimeParts(schedule.time);
+  let start;
+  if (isMonthly) {
+    const targetDay = Math.max(1, Math.min(31, Math.round(Number(schedule.dayOfMonth) || referenceDate.getDate())));
+    start = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), clampDayToMonth(referenceDate.getFullYear(), referenceDate.getMonth(), targetDay), hours, minutes, 0, 0);
+    if (start.getTime() < referenceDate.getTime()) {
+      const nextMonth = new Date(referenceDate.getFullYear(), referenceDate.getMonth() + 1, 1);
+      start = new Date(nextMonth.getFullYear(), nextMonth.getMonth(), clampDayToMonth(nextMonth.getFullYear(), nextMonth.getMonth(), targetDay), hours, minutes, 0, 0);
+    }
+  } else {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(schedule.date || '').trim());
+    if (match) {
+      start = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), hours, minutes, 0, 0);
+    } else {
+      start = new Date(referenceDate.getFullYear(), referenceDate.getMonth(), referenceDate.getDate(), hours, minutes, 0, 0);
+    }
+  }
+
+  const end = new Date(start.getTime() + 15 * 60 * 1000);
+  const safeId = String(id).replace(/[^a-zA-Z0-9_-]/g, '-');
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//PriBudget//Payment Reminders//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'BEGIN:VEVENT',
+    `UID:pribudget-reminder-${safeId}@pribudget.app`,
+    `DTSTAMP:${formatIcsUtcStamp(referenceDate)}`,
+    `DTSTART:${formatIcsLocalDateTime(start)}`,
+    `DTEND:${formatIcsLocalDateTime(end)}`,
+    `SUMMARY:${escapeIcsText(title)}`,
+    `DESCRIPTION:${escapeIcsText(description)}`
+  ];
+
+  if (isMonthly) {
+    const byDay = Math.max(1, Math.min(31, Math.round(Number(schedule.dayOfMonth) || start.getDate())));
+    lines.push(`RRULE:FREQ=MONTHLY;BYMONTHDAY=${byDay}`);
+  }
+
+  lines.push(
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${escapeIcsText(title)}`,
+    'TRIGGER:PT0S',
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR'
+  );
+  return `${lines.join('\r\n')}\r\n`;
+}
+
+export function sanitizeFilename(name = 'reminder') {
+  const slug = String(name || 'reminder')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return slug || 'reminder';
+}

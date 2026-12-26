@@ -573,6 +573,89 @@ export function normalizeInsurance(item = {}) {
   };
 }
 
+export function defaultReminderSchedule() {
+  return {
+    enabled: false,
+    repeat: 'once',
+    date: '',
+    dayOfMonth: null,
+    time: '10:00'
+  };
+}
+
+export function normalizeReminderSchedule(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaultReminderSchedule();
+  const repeat = raw.repeat === 'monthly' ? 'monthly' : 'once';
+  const dateRaw = String(raw.date || '').trim();
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) ? dateRaw : '';
+  const dayRaw = raw.dayOfMonth;
+  const dayNum = dayRaw === null || dayRaw === undefined || dayRaw === '' ? NaN : Number(dayRaw);
+  const dayOfMonth = Number.isFinite(dayNum) && dayNum >= 1 && dayNum <= 31 ? Math.round(dayNum) : null;
+  const timeRaw = String(raw.time || '').trim();
+  const time = /^([01]\d|2[0-3]):[0-5]\d$/.test(timeRaw) ? timeRaw : '10:00';
+  return {
+    enabled: Boolean(raw.enabled),
+    repeat,
+    date,
+    dayOfMonth,
+    time
+  };
+}
+
+export function normalizePaymentHistory(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(entry => entry && typeof entry === 'object' && !Array.isArray(entry))
+    .map((entry, idx) => {
+      const amount = Math.max(0, Math.round(Number(entry.amount) || 0));
+      const paidAt = String(entry.paidAt || '').trim();
+      if (!paidAt || amount <= 0) return null;
+      const normalized = {
+        id: String(entry.id || `pay_${idx}_${Date.now()}`),
+        amount,
+        paidAt,
+        note: String(entry.note || '').trim().slice(0, 200)
+      };
+      if (Number.isFinite(Number(entry.principalPaid))) normalized.principalPaid = Math.max(0, Math.round(Number(entry.principalPaid)));
+      if (Number.isFinite(Number(entry.interestPaid))) normalized.interestPaid = Math.max(0, Math.round(Number(entry.interestPaid)));
+      if (entry.txId) normalized.txId = String(entry.txId);
+      return normalized;
+    })
+    .filter(Boolean)
+    .sort((a, b) => String(b.paidAt).localeCompare(String(a.paidAt)));
+}
+
+export function normalizeReminderFields(item = {}) {
+  return {
+    borrowerPhone: String(item.borrowerPhone || '').trim().slice(0, 32),
+    reminderMessage: String(item.reminderMessage ?? '').slice(0, 1500),
+    reminderSchedule: normalizeReminderSchedule(item.reminderSchedule),
+    lastRemindedAt: String(item.lastRemindedAt || '').trim(),
+    paymentHistory: normalizePaymentHistory(item.paymentHistory)
+  };
+}
+
+export function normalizeIncome(item = {}) {
+  return {
+    ...item,
+    ...normalizeReminderFields(item)
+  };
+}
+
+export function normalizeShortLoan(item = {}) {
+  return {
+    ...item,
+    personName: String(item.personName || '').trim(),
+    amount: Math.max(0, Number(item.amount) || 0),
+    direction: item.direction === 'borrowed' ? 'borrowed' : 'given',
+    dueDate: String(item.dueDate || '').trim(),
+    notes: String(item.notes || '').trim(),
+    settledAt: item.settledAt ? String(item.settledAt) : null,
+    sharedWith: item.sharedWith || share(family),
+    ...normalizeReminderFields(item)
+  };
+}
+
 function migrateLoan(item = {}) {
   const normalized = normalizeLoan(item);
   return {
@@ -591,7 +674,8 @@ function migrateLoan(item = {}) {
     startDate: normalized.startDate,
     notes: normalized.notes,
     open: Boolean(item.open),
-    isStarter: Boolean(item.isStarter)
+    isStarter: Boolean(item.isStarter),
+    ...normalizeReminderFields(item)
   };
 }
 
@@ -653,7 +737,9 @@ export function hydrateState(saved) {
     merged.buckets = migrateHouseholdBucketsV1ToV2(merged.buckets);
   }
   merged.profile = normalizeProfile(saved.profile ?? freshDefault.profile);
+  merged.incomes = merged.incomes.map(normalizeIncome);
   merged.loans = merged.loans.map(migrateLoan);
+  merged.shortLoans = merged.shortLoans.map(normalizeShortLoan);
   merged.properties = merged.properties.map(asset => normalizeAsset(asset, merged.loans));
   merged.insurances = Array.isArray(saved.insurances)
     ? saved.insurances.map(normalizeInsurance)

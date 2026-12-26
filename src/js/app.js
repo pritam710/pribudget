@@ -46,17 +46,28 @@ import {
   syncCloudNow
 } from './db.js';
 import {
+  applyCustomLoanPayment,
   applyOneEmiPayment,
   archiveMonthRecord,
+  buildReminderIcs,
+  buildSmsUrl,
+  buildWhatsAppUrl,
   calculateAutoEmi,
   calculateInsuranceMonthlyReserve,
   calculatePropertyValuation,
   calculateVehicleValuation,
   estimateEffectiveAprFromFlat,
+  formatDateTimeDisplay,
+  formatLocalDateInput,
+  formatLocalTimeInput,
   formatMonthLabel,
   getAssetCurrentValue,
   getMonthKey,
+  getRecordPendingAmount,
+  getReminderStatus,
+  getShortLoanRemaining,
   normalizeLoan,
+  sanitizeFilename,
   simulatePrepayment,
   summarizeMonthLedger
 } from './finance.js';
@@ -103,7 +114,10 @@ import {
   hydrateState,
   normalizeAsset,
   normalizeInsurance,
+  normalizePaymentHistory,
   normalizeProfile,
+  normalizeReminderFields,
+  normalizeReminderSchedule,
   state,
   stateSnapshot
 } from './state.js';
@@ -124,6 +138,7 @@ const biometricDivider = document.getElementById('biometricDivider');
 const VALID_PAGES = ['overview', 'incomes', 'assets', 'loans', 'bills', 'profile', 'settings'];
 const VALID_BILLS_TABS = ['fixed', 'insurances', 'expenses', 'history'];
 let activeBillsTab = 'fixed';
+let dueRemindersDismissed = false;
 let activeDialog = null;
 let accessDraft = null;
 let toastTimeout;
@@ -195,7 +210,8 @@ function renderContext() {
     pwaHint: getPwaHint(),
     biometricSupported,
     dismissedTips: getDismissedTips(getPinScope()),
-    billsTab: activeBillsTab
+    billsTab: activeBillsTab,
+    dueRemindersDismissed
   };
 }
 
@@ -470,6 +486,8 @@ function drawDialog() {
   else if (type === 'insurance') dialogContent.innerHTML = renderInsuranceDialog(activeDialog.item);
   else if (type === 'expense') dialogContent.innerHTML = renderExpenseDialog(activeDialog.item);
   else if (type === 'part-payment') dialogContent.innerHTML = renderPartPaymentDialog(activeDialog.item);
+  else if (type === 'reminder') dialogContent.innerHTML = renderReminderDialog(activeDialog.collection, activeDialog.item);
+  else if (type === 'payment') dialogContent.innerHTML = renderPaymentDialog(activeDialog.collection, activeDialog.item);
   else if (type === 'monthly-report') dialogContent.innerHTML = renderMonthlyReportDialog(activeDialog.monthKey, activeDialog.isArchivedView);
   else if (type === 'confirm-delete') dialogContent.innerHTML = renderConfirmDeleteDialog();
   else if (type === 'confirm-restore') dialogContent.innerHTML = renderConfirmRestoreDialog();
@@ -878,6 +896,184 @@ function renderPartPaymentDialog(existing) {
   `, 'part-payment', t('save'));
 }
 
+function formatScheduleDuePart(collection, item, schedule) {
+  const locale = state.language || 'en';
+  const info = getReminderStatus(collection, { ...item, reminderSchedule: schedule });
+  if (info.nextDate) {
+    return t('reminderDuePart', { when: formatDateTimeDisplay(info.nextDate, locale) });
+  }
+  if (schedule?.date) {
+    return t('reminderDuePart', { when: formatDateTimeDisplay(`${schedule.date}T${schedule.time || '10:00'}`, locale) });
+  }
+  return '';
+}
+
+function buildDefaultReminderMessage(collection, item, schedule = null) {
+  const name = itemDisplayName(item);
+  const effectiveSchedule = schedule || normalizeReminderSchedule(item?.reminderSchedule);
+  const duePart = formatScheduleDuePart(collection, item, effectiveSchedule);
+  if (collection === 'incomes') {
+    const amount = formatINR(Number(item?.monthlyAmount) || Number(item?.principal) || 0);
+    const principal = formatINR(Number(item?.principal) || 0);
+    return t('reminderDefaultLentIncome', { name, amount, principal, duePart });
+  }
+  if (collection === 'shortLoans') {
+    const remaining = getShortLoanRemaining(item);
+    const amount = formatINR(remaining > 0 ? remaining : item?.amount || 0);
+    if (item?.direction === 'borrowed') {
+      return t('reminderDefaultBorrowed', { name, amount, duePart });
+    }
+    return t('reminderDefaultLentShort', { name, amount, duePart });
+  }
+  const loan = normalizeLoan(item);
+  const amount = formatINR(loan.monthlyEmi || loan.outstandingBalance || 0);
+  const lenderPart = loan.lender ? t('reminderLenderPart', { lender: loan.lender }) : '';
+  return t('reminderDefaultOwnLoan', { name, amount, lenderPart, duePart });
+}
+
+function buildReminderIcsTitle(collection, item) {
+  const name = itemDisplayName(item);
+  if (collection === 'loans') {
+    const loan = normalizeLoan(item);
+    return t('reminderIcsTitleLoan', { name, amount: formatINR(loan.monthlyEmi || loan.outstandingBalance || 0) });
+  }
+  if (collection === 'shortLoans' && item?.direction === 'borrowed') {
+    const remaining = getShortLoanRemaining(item);
+    return t('reminderIcsTitleBorrowed', { name, amount: formatINR(remaining > 0 ? remaining : item?.amount || 0) });
+  }
+  const amt = getRecordPendingAmount(collection, item);
+  return t('reminderIcsTitleLent', { name, amount: formatINR(amt) });
+}
+
+function renderReminderDialog(collection, item) {
+  if (!item) return '';
+  const name = itemDisplayName(item);
+  const pending = getRecordPendingAmount(collection, item);
+  const schedule = normalizeReminderSchedule(item.reminderSchedule);
+  const defaultDate = schedule.date || (collection === 'shortLoans' && item.dueDate ? item.dueDate : formatLocalDateInput(new Date()));
+  const defaultDay = schedule.dayOfMonth || new Date().getDate();
+  const defaultTime = schedule.time || '10:00';
+  const effectiveSchedule = { ...schedule, date: defaultDate, dayOfMonth: defaultDay, time: defaultTime };
+  const messageValue = item.reminderMessage && item.reminderMessage.trim()
+    ? item.reminderMessage
+    : buildDefaultReminderMessage(collection, item, effectiveSchedule);
+  const locale = state.language || 'en';
+  const lastRemindedHtml = item.lastRemindedAt
+    ? `<small class="muted reminder-modal-stamp">${iconSvg('send')} ${escapeHtml(t('reminderBadgeLast', { when: formatDateTimeDisplay(item.lastRemindedAt, locale) }))}</small>`
+    : '';
+
+  return `<div class="dialog-body">
+    <div class="dialog-head">
+      <div>
+        <p class="eyebrow">${escapeHtml(t('reminderModalTitle'))}</p>
+        <h2>${escapeHtml(name)}</h2>
+      </div>
+      <button class="icon-button" type="button" data-action="close-dialog" aria-label="${escapeHtml(t('cancel'))}">×</button>
+    </div>
+    <form class="dialog-form reminder-form" data-form="reminder">
+      <input type="hidden" name="collection" value="${escapeHtml(collection)}" />
+      <input type="hidden" name="id" value="${escapeHtml(item.id)}" />
+      <div class="reminder-summary-bar">
+        <span>${escapeHtml(t('reminderPendingLabel'))}: <strong class="money">${formatINR(pending)}</strong></span>
+        ${lastRemindedHtml}
+      </div>
+
+      <label class="field-group">
+        <span>${escapeHtml(t('reminderPhoneLabel'))}</span>
+        <input class="input" name="borrowerPhone" type="tel" inputmode="tel" maxlength="32" value="${escapeHtml(item.borrowerPhone || '')}" placeholder="${escapeHtml(t('reminderPhonePlaceholder'))}" />
+      </label>
+
+      <div class="field-group">
+        <div class="reminder-msg-head">
+          <label for="reminderMessageInput">${escapeHtml(t('reminderMessageLabel'))}</label>
+          <button type="button" class="text-button" data-action="reminder-reset-default">${iconSvg('refresh')} ${escapeHtml(t('reminderResetDefaultBtn'))}</button>
+        </div>
+        <textarea class="input reminder-textarea" id="reminderMessageInput" name="reminderMessage" rows="3" maxlength="1500" placeholder="${escapeHtml(t('reminderMessagePlaceholder'))}">${escapeHtml(messageValue)}</textarea>
+      </div>
+
+      <fieldset class="reminder-schedule-box">
+        <legend>${escapeHtml(t('reminderScheduleHeading'))}</legend>
+        <label class="check-row reminder-enable-row">
+          <input type="checkbox" name="enabled" ${schedule.enabled ? 'checked' : ''} />
+          <span>${escapeHtml(t('reminderEnableLabel'))}</span>
+        </label>
+        <label class="field-group">
+          <span>${escapeHtml(t('reminderRepeatLabel'))}</span>
+          <select class="input" name="repeat" id="reminderRepeatSelect">
+            <option value="once" ${schedule.repeat === 'once' ? 'selected' : ''}>${escapeHtml(t('reminderRepeatOnce'))}</option>
+            <option value="monthly" ${schedule.repeat === 'monthly' ? 'selected' : ''}>${escapeHtml(t('reminderRepeatMonthly'))}</option>
+          </select>
+        </label>
+        <div class="field-grid">
+          <label class="field-group ${schedule.repeat === 'monthly' ? 'hidden' : ''}" data-reminder-field="once">
+            <span>${escapeHtml(t('reminderDateLabel'))}</span>
+            <input class="input" name="date" type="date" value="${escapeHtml(defaultDate)}" />
+          </label>
+          <label class="field-group ${schedule.repeat === 'monthly' ? '' : 'hidden'}" data-reminder-field="monthly">
+            <span>${escapeHtml(t('reminderDayOfMonthLabel'))}</span>
+            <input class="input money-input" name="dayOfMonth" type="number" min="1" max="31" step="1" inputmode="numeric" value="${escapeHtml(defaultDay)}" />
+          </label>
+          <label class="field-group">
+            <span>${escapeHtml(t('reminderTimeLabel'))}</span>
+            <input class="input" name="time" type="time" value="${escapeHtml(defaultTime)}" />
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="reminder-send-grid">
+        <button type="button" class="button button-primary" data-action="reminder-send-whatsapp">${iconSvg('send')} ${escapeHtml(t('reminderWhatsappBtn'))}</button>
+        <button type="button" class="button button-quiet" data-action="reminder-send-sms">${iconSvg('smartphone')} ${escapeHtml(t('reminderSmsBtn'))}</button>
+        <button type="button" class="button button-quiet" data-action="reminder-copy">${iconSvg('copy')} ${escapeHtml(t('reminderCopyBtn'))}</button>
+        <button type="button" class="button button-quiet" data-action="reminder-export-ics">${iconSvg('calendar')} ${escapeHtml(t('reminderCalendarBtn'))}</button>
+      </div>
+      <p id="reminderCopyStatus" class="reminder-copy-status" role="status" aria-live="polite" hidden></p>
+
+      <div class="dialog-actions">
+        <button class="button button-quiet" type="button" data-action="close-dialog">${escapeHtml(t('cancel'))}</button>
+        <button class="button button-primary" type="submit">${escapeHtml(t('reminderSaveMessageBtn'))}</button>
+      </div>
+    </form>
+  </div>`;
+}
+
+function renderPaymentDialog(collection, item) {
+  if (!item) return '';
+  const name = itemDisplayName(item);
+  const defaultAmount = getRecordPendingAmount(collection, item);
+  const now = new Date();
+  const dateVal = formatLocalDateInput(now);
+  const timeVal = formatLocalTimeInput(now);
+  const subLabel = collection === 'loans'
+    ? `${escapeHtml(t('remainingBalance'))}: <strong class="money">${formatINR(normalizeLoan(item).outstandingBalance)}</strong>`
+    : collection === 'shortLoans'
+      ? `${escapeHtml(t('reminderPendingLabel'))}: <strong class="money">${formatINR(getShortLoanRemaining(item))}</strong>`
+      : `${escapeHtml(t('monthlyReceived'))}: <strong class="money">${formatINR(Number(item.monthlyAmount) || 0)}</strong>`;
+
+  return dialogShell(t('paymentModalTitle'), `
+    <input type="hidden" name="collection" value="${escapeHtml(collection)}" />
+    <input type="hidden" name="id" value="${escapeHtml(item.id)}" />
+    <p class="muted">${escapeHtml(name)} · ${subLabel}</p>
+    <label class="field-group">
+      <span>${escapeHtml(t('paymentAmountLabel'))}</span>
+      <input class="input money-input" name="amount" type="number" min="1" step="1" inputmode="numeric" required value="${Math.max(1, defaultAmount || 0)}" />
+    </label>
+    <div class="field-grid">
+      <label class="field-group">
+        <span>${escapeHtml(t('paymentDateLabel'))}</span>
+        <input class="input" name="date" type="date" required value="${escapeHtml(dateVal)}" />
+      </label>
+      <label class="field-group">
+        <span>${escapeHtml(t('paymentTimeLabel'))}</span>
+        <input class="input" name="time" type="time" required value="${escapeHtml(timeVal)}" />
+      </label>
+    </div>
+    <label class="field-group">
+      <span>${escapeHtml(t('paymentNoteLabel'))}</span>
+      <input class="input" name="note" maxlength="200" placeholder="${escapeHtml(t('paymentNotePlaceholder'))}" />
+    </label>
+  `, 'payment', t('paymentSaveBtn'));
+}
+
 function renderConfirmDeleteDialog() {
   const { label } = activeDialog;
   return `<div class="dialog-body">
@@ -1112,7 +1308,7 @@ function saveIncomeForm(form) {
   }
 
   const id = Date.now();
-  state.incomes.unshift({ id, name, type, principal, baseRent, tenantLightBill, monthlyAmount, notes, isStarter: false, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+  state.incomes.unshift({ id, name, type, principal, baseRent, tenantLightBill, monthlyAmount, notes, isStarter: false, sharedWith: { private: false, groups: ['grp_family'], members: [] }, ...normalizeReminderFields({}) });
   closeDialog();
   persist();
   showToast(t('savedToast'));
@@ -1231,7 +1427,7 @@ function saveLoanForm(form) {
   }
 
   const id = Date.now();
-  state.loans.unshift({ id, ...payload, open: true, sharedWith: { private: false, groups: ['grp_family'], members: [] } });
+  state.loans.unshift({ id, ...payload, open: true, sharedWith: { private: false, groups: ['grp_family'], members: [] }, ...normalizeReminderFields({}) });
   closeDialog();
   persist();
   showToast(t('savedToast'));
@@ -1350,6 +1546,211 @@ function savePartPaymentForm(form) {
   closeDialog();
   persist();
   showToast(t('partPaymentApplied', { amount: formatINR(applied) }));
+}
+
+function readReminderForm(form) {
+  const values = new FormData(form);
+  const collection = String(values.get('collection') || '').trim();
+  const id = String(values.get('id') || '').trim();
+  const repeat = String(values.get('repeat') || 'once') === 'monthly' ? 'monthly' : 'once';
+  const enabled = Boolean(form.elements.enabled?.checked);
+  const dateRaw = String(values.get('date') || '').trim();
+  const dayRaw = Number(values.get('dayOfMonth'));
+  const dayOfMonth = Number.isFinite(dayRaw) ? Math.max(1, Math.min(31, Math.round(dayRaw))) : null;
+  const timeRaw = String(values.get('time') || '10:00').trim();
+  const schedule = normalizeReminderSchedule({
+    enabled,
+    repeat,
+    date: dateRaw,
+    dayOfMonth: repeat === 'monthly' ? (dayOfMonth || new Date().getDate()) : dayOfMonth,
+    time: timeRaw
+  });
+  const borrowerPhone = String(values.get('borrowerPhone') || '').trim().slice(0, 32);
+  const reminderMessage = String(values.get('reminderMessage') ?? '').slice(0, 1500);
+  return { collection, id, borrowerPhone, reminderMessage, schedule };
+}
+
+function applyReminderFormToItem(form, { markReminded = false } = {}) {
+  const parsed = readReminderForm(form);
+  const item = findItem(parsed.collection, parsed.id);
+  if (!item) return null;
+  item.borrowerPhone = parsed.borrowerPhone;
+  item.reminderMessage = parsed.reminderMessage;
+  item.reminderSchedule = parsed.schedule;
+  if (markReminded) item.lastRemindedAt = new Date().toISOString();
+  persist();
+  return { item, ...parsed };
+}
+
+function saveReminderForm(form) {
+  const saved = applyReminderFormToItem(form, { markReminded: false });
+  if (!saved) return;
+  closeDialog();
+  showToast(t('reminderSavedToast'));
+}
+
+function downloadReminderIcs(form) {
+  const saved = applyReminderFormToItem(form, { markReminded: false });
+  if (!saved) return;
+  const { item, collection, reminderMessage, schedule } = saved;
+  const title = buildReminderIcsTitle(collection, item);
+  const description = reminderMessage.trim() || buildDefaultReminderMessage(collection, item, schedule);
+  const effectiveSchedule = {
+    ...schedule,
+    date: schedule.date || (collection === 'shortLoans' && item.dueDate ? item.dueDate : formatLocalDateInput(new Date())),
+    dayOfMonth: schedule.dayOfMonth || new Date().getDate(),
+    time: schedule.time || '10:00'
+  };
+  const icsContent = buildReminderIcs({
+    id: `${collection}-${item.id}`,
+    title,
+    description,
+    schedule: effectiveSchedule
+  });
+  const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `pribudget-reminder-${sanitizeFilename(itemDisplayName(item))}.ics`;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(t('reminderCalendarToast'));
+}
+
+function copyReminderMessage(form) {
+  const saved = applyReminderFormToItem(form, { markReminded: true });
+  if (!saved) return;
+  const text = saved.reminderMessage.trim() || buildDefaultReminderMessage(saved.collection, saved.item, saved.schedule);
+  const statusEl = document.getElementById('reminderCopyStatus');
+  const report = (ok) => {
+    const msg = t(ok ? 'reminderCopiedStatus' : 'reminderCopyFailedStatus');
+    if (statusEl) {
+      statusEl.textContent = msg;
+      statusEl.classList.toggle('is-error', !ok);
+      statusEl.hidden = false;
+    }
+    showToast(msg, !ok);
+  };
+  const legacyCopy = () => {
+    const prevFocus = document.activeElement;
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.className = 'visually-hidden-copy';
+    document.body.append(area);
+    area.select();
+    try {
+      return document.execCommand('copy');
+    } catch {
+      return false;
+    } finally {
+      area.remove();
+      prevFocus?.focus?.({ preventScroll: true });
+    }
+  };
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(() => report(true)).catch(() => report(legacyCopy()));
+  } else {
+    report(legacyCopy());
+  }
+}
+
+function savePaymentForm(form) {
+  const values = new FormData(form);
+  const collection = String(values.get('collection') || '').trim();
+  const id = String(values.get('id') || '').trim();
+  const item = findItem(collection, id);
+  if (!item) return;
+
+  const amount = Math.max(1, Math.round(Number(values.get('amount')) || 0));
+  const dateStr = String(values.get('date') || '').trim() || formatLocalDateInput(new Date());
+  const timeStr = String(values.get('time') || '').trim() || formatLocalTimeInput(new Date());
+  const note = String(values.get('note') || '').trim().slice(0, 200);
+  const paidAt = `${dateStr}T${timeStr}`;
+  const entryId = `pay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const history = normalizePaymentHistory(item.paymentHistory);
+  const entry = { id: entryId, amount, paidAt, note };
+
+  if (collection === 'loans') {
+    const updated = applyCustomLoanPayment(item, amount);
+    item.outstandingBalance = updated.outstandingBalance;
+    item.amountPaid = updated.amountPaid;
+    item.isStarter = false;
+    const txId = `tx_emi_${item.id}_${Date.now()}`;
+    state.transactions = Array.isArray(state.transactions) ? state.transactions : [];
+    state.transactions.unshift({
+      id: txId,
+      monthKey: getMonthKey(dateStr),
+      kind: 'emi',
+      linkedId: item.id,
+      categoryId: null,
+      title: `${itemDisplayName(item)} EMI`,
+      amount,
+      date: dateStr,
+      sharedWith: item.sharedWith || { private: false, groups: ['grp_family'], members: [] }
+    });
+    entry.principalPaid = updated.principalPaid;
+    entry.interestPaid = updated.interestPaid;
+    entry.txId = txId;
+    history.unshift(entry);
+    item.paymentHistory = normalizePaymentHistory(history);
+    closeDialog();
+    persist();
+    showToast(t('paymentLoanSavedToast', {
+      amount: formatINR(amount),
+      principal: formatINR(updated.principalPaid),
+      interest: formatINR(updated.interestPaid)
+    }));
+    return;
+  }
+
+  history.unshift(entry);
+  item.paymentHistory = normalizePaymentHistory(history);
+  if (collection === 'shortLoans') {
+    const remaining = getShortLoanRemaining(item);
+    if (remaining <= 0) {
+      item.settledAt = paidAt;
+    }
+  } else if (collection === 'incomes') {
+    item.isStarter = false;
+  }
+
+  closeDialog();
+  persist();
+  showToast(t('paymentSavedToast', {
+    amount: formatINR(amount),
+    when: formatDateTimeDisplay(paidAt, state.language || 'en')
+  }));
+}
+
+function deletePaymentEntry(collection, id, paymentId) {
+  const item = findItem(collection, id);
+  if (!item) return;
+  const history = normalizePaymentHistory(item.paymentHistory);
+  const removed = history.find(entry => String(entry.id) === String(paymentId));
+  if (!removed) return;
+  item.paymentHistory = history.filter(entry => String(entry.id) !== String(paymentId));
+
+  if (collection === 'loans') {
+    if (removed.principalPaid) {
+      const norm = normalizeLoan(item);
+      const nextBal = Math.round(norm.outstandingBalance + removed.principalPaid);
+      item.outstandingBalance = norm.originalPrincipal > 0 ? Math.min(norm.originalPrincipal, nextBal) : nextBal;
+      item.amountPaid = Math.max(0, Math.round(norm.originalPrincipal - item.outstandingBalance));
+    }
+    if (removed.txId) {
+      state.transactions = (state.transactions || []).filter(tx => String(tx.id) !== String(removed.txId));
+    }
+  } else if (collection === 'shortLoans') {
+    if (item.settledAt && getShortLoanRemaining(item) > 0) {
+      item.settledAt = null;
+    }
+  }
+
+  persist();
+  showToast(t('paymentDeletedToast'));
 }
 
 let pinLockoutTimer = null;
@@ -1515,6 +1916,8 @@ function handleFormSubmit(form) {
   if (formType === 'insurance') return saveInsuranceForm(form);
   if (formType === 'expense-edit') return saveExpenseEditForm(form);
   if (formType === 'part-payment') return savePartPaymentForm(form);
+  if (formType === 'reminder') return saveReminderForm(form);
+  if (formType === 'payment') return savePaymentForm(form);
   if (formType === 'archive-month') return saveArchiveMonthForm(form);
   if (formType === 'pin-enable' || formType === 'pin-change') return handlePinForm(formType, form);
 
@@ -1569,7 +1972,8 @@ function handleFormSubmit(form) {
       dueDate: String(values.get('dueDate') || ''),
       notes: String(values.get('notes') || '').trim(),
       settledAt: null,
-      sharedWith: { private: false, groups: ['grp_family'], members: [] }
+      sharedWith: { private: false, groups: ['grp_family'], members: [] },
+      ...normalizeReminderFields({})
     });
     form.reset(); persist(); return;
   }
@@ -1870,6 +2274,66 @@ function handleAction(action, target) {
     return;
   }
   if (action === 'part-payment') return openDialog('part-payment', { item: findItem('loans', target.dataset.id) });
+  if (action === 'open-reminder') {
+    const collection = target.dataset.collection;
+    const item = findItem(collection, target.dataset.id);
+    if (item) return openDialog('reminder', { collection, item });
+    return;
+  }
+  if (action === 'open-payment') {
+    const collection = target.dataset.collection;
+    const item = findItem(collection, target.dataset.id);
+    if (item) return openDialog('payment', { collection, item });
+    return;
+  }
+  if (action === 'delete-payment') {
+    return deletePaymentEntry(target.dataset.collection, target.dataset.id, target.dataset.paymentId);
+  }
+  if (action === 'dismiss-due-reminders') {
+    dueRemindersDismissed = true;
+    renderApp(renderContext());
+    return;
+  }
+  if (action === 'reminder-reset-default') {
+    const form = target.closest('form[data-form="reminder"]');
+    if (!form) return;
+    const parsed = readReminderForm(form);
+    const item = findItem(parsed.collection, parsed.id);
+    const msgEl = form.elements.reminderMessage;
+    if (item && msgEl) {
+      msgEl.value = buildDefaultReminderMessage(parsed.collection, item, parsed.schedule);
+      msgEl.focus();
+    }
+    return;
+  }
+  if (action === 'reminder-export-ics') {
+    const form = target.closest('form[data-form="reminder"]');
+    if (form && validateForm(form)) downloadReminderIcs(form);
+    return;
+  }
+  if (action === 'reminder-send-whatsapp') {
+    const form = target.closest('form[data-form="reminder"]');
+    if (!form || !validateForm(form)) return;
+    const saved = applyReminderFormToItem(form, { markReminded: true });
+    if (!saved) return;
+    const text = saved.reminderMessage.trim() || buildDefaultReminderMessage(saved.collection, saved.item, saved.schedule);
+    window.open(buildWhatsAppUrl(saved.borrowerPhone, text), '_blank', 'noopener,noreferrer');
+    return;
+  }
+  if (action === 'reminder-send-sms') {
+    const form = target.closest('form[data-form="reminder"]');
+    if (!form || !validateForm(form)) return;
+    const saved = applyReminderFormToItem(form, { markReminded: true });
+    if (!saved) return;
+    const text = saved.reminderMessage.trim() || buildDefaultReminderMessage(saved.collection, saved.item, saved.schedule);
+    window.location.href = buildSmsUrl(saved.borrowerPhone, text);
+    return;
+  }
+  if (action === 'reminder-copy') {
+    const form = target.closest('form[data-form="reminder"]');
+    if (form && validateForm(form)) copyReminderMessage(form);
+    return;
+  }
   if (action === 'close-dialog') return closeDialog();
   if (action === 'confirm-delete-now') return executeDelete(activeDialog?.collection, activeDialog?.id);
   if (action === 'edit-access') return openDialog('access', { collection: target.dataset.collection, id: target.dataset.id });
@@ -2953,6 +3417,12 @@ document.addEventListener('change', event => {
     const selected = target.value;
     dialogContent.querySelectorAll('[data-income-fields]').forEach(section => section.classList.toggle('hidden', section.dataset.incomeFields !== selected));
   }
+  if (target.id === 'reminderRepeatSelect') {
+    const selected = target.value === 'monthly' ? 'monthly' : 'once';
+    dialogContent.querySelectorAll('[data-reminder-field]').forEach(section => {
+      section.classList.toggle('hidden', section.dataset.reminderField !== selected);
+    });
+  }
   if (target.id === 'assetTypeSelect') {
     const selectedType = target.value;
     const iconSelect = document.getElementById('assetIconSelect');
@@ -2973,10 +3443,18 @@ document.addEventListener('change', event => {
 
 function validateForm(form) {
   for (const input of form.querySelectorAll('input[type="number"]')) {
-    if (input.value === '' && !input.required) continue;
+    if (input.value === '' && !input.required) {
+      input.setCustomValidity('');
+      continue;
+    }
     const amount = Number(input.value);
     const minimum = Number(input.min || 0);
-    input.setCustomValidity(!Number.isFinite(amount) || amount < minimum ? t('invalidAmount') : '');
+    const maximum = input.max !== '' ? Number(input.max) : Infinity;
+    if (input.name === 'dayOfMonth' && (!Number.isFinite(amount) || amount < 1 || amount > 31)) {
+      input.setCustomValidity(t('invalidDayOfMonth'));
+    } else {
+      input.setCustomValidity(!Number.isFinite(amount) || amount < minimum || amount > maximum ? t('invalidAmount') : '');
+    }
   }
   for (const input of form.querySelectorAll('input[type="date"]')) {
     if (!input.value && !input.required) {
@@ -2989,6 +3467,14 @@ function validateForm(form) {
     const parsed = parts ? new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])) : null;
     const valid = parsed && parsed.getUTCFullYear() === parts[0] && parsed.getUTCMonth() === parts[1] - 1 && parsed.getUTCDate() === parts[2];
     input.setCustomValidity(!valid ? t('invalidDate') : '');
+  }
+  for (const input of form.querySelectorAll('input[type="time"]')) {
+    if (!input.value && !input.required) {
+      input.setCustomValidity('');
+      continue;
+    }
+    const valid = /^([01]\d|2[0-3]):[0-5]\d$/.test(input.value);
+    input.setCustomValidity(!valid ? t('invalidTime') : '');
   }
   if (!form.checkValidity()) {
     form.reportValidity();

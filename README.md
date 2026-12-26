@@ -112,7 +112,7 @@ Visit:
 
 - **Frontend:** Vanilla HTML5, CSS3 custom properties (3 themes, responsive grid, zero inline styles), native ES Modules
 - **Storage & Crypto:** Offline-first `localStorage` cache + Supabase Auth/PostgreSQL sync, Web Crypto API (`PBKDF2-SHA256`), WebAuthn Platform Authenticators
-- **PWA:** Service Worker (`pribudget-shell-v13`), Web App Manifest, Network-Only `/api/` & `/.well-known/`, local `./assets/upi-qr.svg`
+- **PWA:** Service Worker (`pribudget-shell-v14`), Web App Manifest, Network-Only `/api/` & `/.well-known/`, local `./assets/upi-qr.svg`
 - **Serverless AI:** Zero-dependency Cloudflare Pages Function (`functions/api/ai.js`) and Vercel fallback (`api/ai.js`) using Gemini 2.5 Flash / Flash-Lite fallback
 - **Cloud Sync:** Supabase Auth & PostgreSQL with Row-Level Security (`auth.uid() = user_id`)
 
