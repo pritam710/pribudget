@@ -1,196 +1,237 @@
 1
-00:00:00,450 --> 00:00:03,428
-Hi, I'm Pritam Rathod, a B.Tech CSE student,
+00:00:00,562 --> 00:00:02,920
+Hey everyone, I’m Pritam Rathod,
 
 2
-00:00:03,428 --> 00:00:06,270
-and PriBudget is my first official public,
+00:00:03,213 --> 00:00:05,170
+a B.Tech Computer Science student.
 
 3
-00:00:06,270 --> 00:00:11,278
-open-source project built for everyday Indian
-personal and family finance.
+00:00:05,462 --> 00:00:06,845
+Today I want to show you PriBudget —
 
 4
-00:00:11,278 --> 00:00:13,850
-Free, ad-free, and private by default.
+00:00:07,138 --> 00:00:10,495
+my first full-fledged, public open-source
+project.
 
 5
-00:00:14,850 --> 00:00:19,378
-On the Overview dashboard, you get an instant
-picture of your household
+00:00:10,762 --> 00:00:16,180
+It’s a completely free, ad-free personal
+finance app built for everyday Indian
 
 6
-00:00:19,378 --> 00:00:23,459
-finances: your live Net Worth, your FOIR or EMI-
-to-income ratio,
+00:00:16,200 --> 00:00:17,120
+households.
 
 7
-00:00:23,459 --> 00:00:28,050
-total monthly cashflow, and how much you have
-actually saved this month.
+00:00:18,254 --> 00:00:19,174
+Let’s jump straight in.
 
 8
-00:00:28,800 --> 00:00:33,767
-Under Income and Rent, track salaries, rental
-income with tenant utility bills,
+00:00:19,429 --> 00:00:20,724
+Right on the Overview screen,
 
 9
-00:00:33,767 --> 00:00:37,790
-side earnings, and monthly returns from money
-you have lent out.
+00:00:21,067 --> 00:00:22,824
+you get the numbers that actually matter —
 
 10
-00:00:38,490 --> 00:00:43,714
-In Assets, PriBudget automatically tracks
-property net equity after linked loans,
+00:00:23,142 --> 00:00:25,799
+your net worth, your EMI-to-income ratio,
 
 11
-00:00:43,714 --> 00:00:50,100
-vehicle depreciation, deposits, mutual funds,
-gold, and insurance policies with renewal
+00:00:26,142 --> 00:00:29,374
+monthly cashflow, and what you actually
+saved this month.
 
 12
-00:00:50,800 --> 00:00:54,250
-Bills and History brings together groceries,
-utilities,
+00:00:29,654 --> 00:00:32,774
+No clutter, no popups trying to sell you
+loans.
 
 13
-00:00:54,250 --> 00:00:58,892
-daily expenses, and past monthly snapshots so
-you can review your spending
+00:00:33,029 --> 00:00:36,387
+Just a calm, clear picture of where your
+money stands.
 
 14
-00:00:58,892 --> 00:01:00,460
-trends month after month.
+00:00:37,625 --> 00:00:39,670
+From there, everything stays connected.
 
 15
-00:01:01,310 --> 00:01:04,052
-Now let's look at Loans and money lent.
+00:00:39,962 --> 00:00:42,470
+You can track your salary or rent under
+Income,
 
 16
-00:01:04,052 --> 00:01:09,957
-Tap Remind on any person's card to edit a custom
-message strictly for that borrower.
+00:00:42,750 --> 00:00:45,108
+manage property equity, vehicles,
 
 17
-00:01:09,957 --> 00:01:13,543
-Set a specific date and time or a monthly
-schedule,
+00:00:45,212 --> 00:00:47,358
+and insurance renewals under Assets,
 
 18
-00:01:13,543 --> 00:01:17,128
-export a one-tap phone calendar alarm dot ICS
-file,
+00:00:47,475 --> 00:00:50,632
+and keep tabs on your monthly bills and
+spending history.
 
 19
-00:01:17,128 --> 00:01:19,870
-or send it directly on WhatsApp or SMS.
+00:00:50,925 --> 00:00:53,270
+Whenever you pay a bill or update a loan,
 
 20
-00:01:20,620 --> 00:01:23,503
-When someone pays back, tap Record Payment,
+00:00:53,600 --> 00:00:56,195
+the whole dashboard updates automatically —
 
 21
-00:01:23,503 --> 00:01:26,052
-pick the exact amount, date, and time,
+00:00:56,338 --> 00:00:58,920
+so you never have to calculate the same
+thing twice.
 
 22
-00:01:26,052 --> 00:01:28,130
-add an optional note, and save.
+00:01:00,133 --> 00:01:04,141
+One feature I really wanted to get right is
+tracking money you’ve lent out —
 
 23
-00:01:28,130 --> 00:01:34,970
-Your balance updates immediately and every entry
-is kept inside the card's expandable payment
+00:01:04,471 --> 00:01:05,703
+and your own EMIs.
 
 24
-00:01:35,770 --> 00:01:40,834
-PriBudget includes a Built-In AI Assistant that
-turns plain English sentences or
+00:01:06,046 --> 00:01:10,651
+For anyone who owes you money, you can write
+a custom reminder message strictly for
 
 25
-00:01:40,834 --> 00:01:44,378
-pasted SMS and CSV lines into structured ledger
-entries,
+00:01:10,671 --> 00:01:11,591
+that person.
 
 26
-00:01:44,378 --> 00:01:47,100
-while keeping your data completely private.
+00:01:11,721 --> 00:01:14,778
+Casual for a friend, formal for someone
+else.
 
 27
-00:01:47,800 --> 00:01:52,527
-Switch seamlessly between English, Hindi, and
-Marathi for the whole family,
+00:01:15,071 --> 00:01:16,716
+Pick any date and time,
 
 28
-00:01:52,527 --> 00:01:55,993
-and choose between Slate Clean, Obsidian Pro
-dark mode,
+00:01:17,071 --> 00:01:21,191
+or a monthly repeat, export a one-tap
+calendar alarm to your phone,
 
 29
-00:01:55,993 --> 00:01:57,380
-and Warm Paper themes.
+00:01:21,496 --> 00:01:23,978
+and send it straight on WhatsApp or SMS.
 
 30
-00:01:58,080 --> 00:02:03,867
-Optional cloud sync via Supabase Row Level
-Security keeps all your devices in sync.
+00:01:24,271 --> 00:01:27,091
+And whenever an EMI or repayment comes in,
 
 31
-00:02:03,867 --> 00:02:07,981
-And on the download page, install PriBudget as a
-web app in
+00:01:27,583 --> 00:01:29,816
+you can log the exact date, time,
 
 32
-00:02:07,981 --> 00:02:10,910
-one tap or grab the tiny 1 MB Android APK.
+00:01:30,133 --> 00:01:32,591
+and amount — keeping a clean payment
+history.
 
 33
-00:02:11,810 --> 00:02:15,864
-A few honest trade-offs by design: the 1 MB
-Android APK is
+00:01:33,800 --> 00:01:38,555
+PriBudget also includes a built-in AI
+assistant to answer quick questions or help
 
 34
-00:02:15,864 --> 00:02:18,799
-a Chrome TWA for lightweight auto-updates.
+00:01:38,575 --> 00:01:41,508
+parse pasted SMS and CSV entries.
 
 35
-00:02:18,799 --> 00:02:23,901
-There's no bank linking — just manual or SMS and
-CSV paste — for privacy.
+00:01:41,762 --> 00:01:44,258
+You can switch between English, Hindi,
 
 36
-00:02:23,901 --> 00:02:27,395
-Calendar dot ICS alarms keep hosting free
-forever,
+00:01:44,375 --> 00:01:48,982
+and Marathi anytime, pick from three clean
+themes including dark mode,
 
 37
-00:02:27,395 --> 00:02:32,008
-and free-tier AI has fair limits while offline
-math stays instant.
+00:01:49,300 --> 00:01:53,605
+and sign in to sync everything across your
+phone and laptop using Supabase with
 
 38
-00:02:32,008 --> 00:02:36,900
-Next up: steady bug fixes, mobile polish, and
-feedback-driven updates.
+00:01:53,625 --> 00:01:54,695
+row-level security.
 
 39
-00:02:37,950 --> 00:02:43,363
-Share feature ideas or report bugs on GitHub
-Issues or in the comments below.
+00:01:54,975 --> 00:01:56,682
+You can install it straight from Chrome,
 
 40
-00:02:43,363 --> 00:02:46,949
-Try PriBudget at
-pribudget.pages.dev/download.html.
+00:01:56,988 --> 00:02:01,370
+or grab the lightweight one-megabyte Android
+APK from the download page.
 
 41
-00:02:46,949 --> 00:02:51,870
-Thank you so much for watching and supporting my
-first big open-source
+00:02:02,554 --> 00:02:04,899
+Now, to keep things completely honest,
 
 42
-00:02:51,870 --> 00:02:56,510
-build — every piece of feedback helps make it
-better for everyone!
+00:02:04,992 --> 00:02:06,962
+here are a few real trade-offs right now.
+
+43
+00:02:07,242 --> 00:02:12,259
+It runs best on Chrome, since the Android
+APK is a lightweight web wrapper that
+
+44
+00:02:12,279 --> 00:02:13,862
+gives you automatic updates.
+
+45
+00:02:14,154 --> 00:02:16,074
+There’s no automatic bank linking —
+
+46
+00:02:16,142 --> 00:02:18,337
+by design, to protect your privacy.
+
+47
+00:02:18,617 --> 00:02:23,024
+Reminders use native phone calendar alarms
+to keep hosting free forever,
+
+48
+00:02:23,379 --> 00:02:25,949
+and built-in AI runs on free-tier limits.
+
+49
+00:02:26,204 --> 00:02:30,687
+Over time, I’ll keep fixing bugs and rolling
+out genuinely useful updates.
+
+50
+00:02:31,921 --> 00:02:33,941
+If you try PriBudget and spot a bug —
+
+51
+00:02:34,296 --> 00:02:36,366
+or have an idea that would actually make it
+better —
+
+52
+00:02:36,633 --> 00:02:39,028
+drop a comment or open an issue on GitHub.
+
+53
+00:02:39,346 --> 00:02:41,953
+Thank you so much for watching, testing it
+out,
+
+54
+00:02:42,108 --> 00:02:44,591
+and supporting my very first public launch!

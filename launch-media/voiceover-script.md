@@ -1,82 +1,61 @@
 # PriBudget v2.0 — YouTube Walkthrough Voiceover Script
 
-- **Total Duration:** 2:58 (177.81s)
+- **Total Duration:** 2:46 (166.37s)
 - **Resolution / FPS:** 1920x1080 (16:9) @ 30fps, H.264 (`yuv420p`, `+faststart`)
-- **Generated Narration Voice:** `en-IN-PrabhatNeural` (Microsoft Neural Indian English via `edge-tts`)
-- **Subtitles:** `launch-media/pribudget-v2-captions.srt` (ready to upload as YouTube CC)
-- **Optional Re-Recording:** Use the exact timestamps below if you want to drop your own voiceover over the visuals.
+- **Audio:** AAC 48kHz stereo, `1.0x` natural speed (`rate="+0%"`, `pitch="+0Hz"`, **zero `atempo`**)
+- **Generated Narration Voice:** `en-US-AndrewMultilingualNeural` (Microsoft Neural via `edge-tts`)
+- **Voice Polish:** `highpass=f=85`, `loudnorm=I=-16:TP=-1.5:LRA=11`, soft ambient pad mixed at `-29 dB` underneath speech
+- **Voice Comparison Sample:** `launch-media/sample-brian-voice.mp3` (`en-US-BrianMultilingualNeural`, intro sample)
+- **Music-Only Track:** `launch-media/pribudget-v2-music-only.mp4` (same 1080p video, ambient bed only, no voiceover)
+- **Subtitles:** `launch-media/pribudget-v2-captions.srt` (word-boundary synced, ready to upload as YouTube CC)
 
 ## Scene-by-Scene Timestamps & Narration
 
-### [0:00 – 0:14] Intro (`01_intro`)
-- **On-Screen Caption:** PriBudget v2.0 — Free, Ad-Free, Open-Source Personal Finance App
-- **Narration (13.4s):**
-  > Hi, I'm Pritam Rathod, a B.Tech CSE student, and PriBudget is my first official public, open-source project built for everyday Indian personal and family finance. Free, ad-free, and private by default.
+### [0:00 – 0:18] Intro — Pritam Rathod & PriBudget v2.0 (`scene1_intro`)
+- **Chapter Duration:** 17.87s (speech: 16.85s, pauses: 0.45s in / 0.57s out)
+- **Spoken Narration:**
+  > Hey everyone, I’m Pritam Rathod, a B.Tech Computer Science student. Today I want to show you PriBudget — my first full-fledged, public open-source project. It’s a completely free, ad-free personal finance app built for everyday Indian households.
 
-### [0:14 – 0:29] Overview & Core Ledger (`02a_overview`)
-- **On-Screen Caption:** Overview Dashboard · Net Worth, FOIR, Monthly Cashflow & Net Saved
-- **Narration (13.2s):**
-  > On the Overview dashboard, you get an instant picture of your household finances: your live Net Worth, your FOIR or EMI-to-income ratio, total monthly cashflow, and how much you have actually saved this month.
+### [0:18 – 0:37] Overview Dashboard (`scene2_overview`)
+- **Chapter Duration:** 19.33s (speech: 18.46s, pauses: 0.30s in / 0.58s out)
+- **Spoken Narration:**
+  > Let’s jump straight in. Right on the Overview screen, you get the numbers that actually matter — your net worth, your EMI-to-income ratio, monthly cashflow, and what you actually saved this month. No clutter, no popups trying to sell you loans. Just a calm, clear picture of where your money stands.
 
-### [0:29 – 0:38] Overview & Core Ledger (`02b_incomes`)
-- **On-Screen Caption:** Income & Rent · Salary, Rental Income, Tenant Utilities & Lending Returns
-- **Narration (9.0s):**
-  > Under Income and Rent, track salaries, rental income with tenant utility bills, side earnings, and monthly returns from money you have lent out.
+### [0:37 – 1:00] Income, Assets & Bills (`scene3_income_assets_bills`)
+- **Chapter Duration:** 22.53s (speech: 21.67s, pauses: 0.30s in / 0.56s out)
+- **Spoken Narration:**
+  > From there, everything stays connected. You can track your salary or rent under Income, manage property equity, vehicles, and insurance renewals under Assets, and keep tabs on your monthly bills and spending history. Whenever you pay a bill or update a loan, the whole dashboard updates automatically — so you never have to calculate the same thing twice.
 
-### [0:38 – 0:51] Overview & Core Ledger (`02c_assets`)
-- **On-Screen Caption:** Assets & Insurance · Property Net Equity, Vehicle Depreciation & Renewals
-- **Narration (11.6s):**
-  > In Assets, PriBudget automatically tracks property net equity after linked loans, vehicle depreciation, deposits, mutual funds, gold, and insurance policies with renewal countdowns.
+### [1:00 – 1:33] Loans, Reminders & Payments (`scene4_loans_reminders_payments`)
+- **Chapter Duration:** 33.67s (speech: 32.81s, pauses: 0.30s in / 0.56s out)
+- **Spoken Narration:**
+  > One feature I really wanted to get right is tracking money you’ve lent out — and your own EMIs. For anyone who owes you money, you can write a custom reminder message strictly for that person. Casual for a friend, formal for someone else. Pick any date and time, or a monthly repeat, export a one-tap calendar alarm to your phone, and send it straight on WhatsApp or SMS. And whenever an EMI or repayment comes in, you can log the exact date, time, and amount — keeping a clean payment history.
 
-### [0:51 – 1:01] Overview & Core Ledger (`02d_bills`)
-- **On-Screen Caption:** Bills & History · Household Buckets, Daily Spend & Archived Months
-- **Narration (9.7s):**
-  > Bills and History brings together groceries, utilities, daily expenses, and past monthly snapshots so you can review your spending trends month after month.
+### [1:33 – 2:02] AI, Languages, Themes & Cloud Sync (`scene5_ai_languages_themes_sync`)
+- **Chapter Duration:** 28.77s (speech: 27.91s, pauses: 0.30s in / 0.55s out)
+- **Spoken Narration:**
+  > PriBudget also includes a built-in AI assistant to answer quick questions or help parse pasted SMS and CSV entries. You can switch between English, Hindi, and Marathi anytime, pick from three clean themes including dark mode, and sign in to sync everything across your phone and laptop using Supabase with row-level security. You can install it straight from Chrome, or grab the lightweight one-megabyte Android APK from the download page.
 
-### [1:01 – 1:20] Loans, Reminders & Payments (`03a_loans_remind`)
-- **On-Screen Caption:** Per-Person Reminders · Custom Message, Date/Time, .ics Alarm & WhatsApp/SMS
-- **Narration (18.6s):**
-  > Now let's look at Loans and money lent. Tap Remind on any person's card to edit a custom message strictly for that borrower. Set a specific date and time or a monthly schedule, export a one-tap phone calendar alarm dot ICS file, or send it directly on WhatsApp or SMS.
+### [2:02 – 2:32] Honest Limitations & Future Plans (`scene6_limitations`)
+- **Chapter Duration:** 29.37s (speech: 28.46s, pauses: 0.30s in / 0.60s out)
+- **Spoken Narration:**
+  > Now, to keep things completely honest, here are a few real trade-offs right now. It runs best on Chrome, since the Android APK is a lightweight web wrapper that gives you automatic updates. There’s no automatic bank linking — by design, to protect your privacy. Reminders use native phone calendar alarms to keep hosting free forever, and built-in AI runs on free-tier limits. Over time, I’ll keep fixing bugs and rolling out genuinely useful updates.
 
-### [1:20 – 1:35] Loans, Reminders & Payments (`03b_record_payment`)
-- **On-Screen Caption:** Record Payment · Exact Custom Date & Time with Full Payment History
-- **Narration (14.3s):**
-  > When someone pays back, tap Record Payment, pick the exact amount, date, and time, add an optional note, and save. Your balance updates immediately and every entry is kept inside the card's expandable payment history.
-
-### [1:35 – 1:48] AI, Privacy & Cross-Device (`04a_ai_modal`)
-- **On-Screen Caption:** Built-In AI Assistant · Natural Language Entry & SMS/CSV Paste
-- **Narration (11.3s):**
-  > PriBudget includes a Built-In AI Assistant that turns plain English sentences or pasted SMS and CSV lines into structured ledger entries, while keeping your data completely private.
-
-### [1:48 – 1:58] AI, Privacy & Cross-Device (`04b_lang_theme`)
-- **On-Screen Caption:** 3 Languages (EN / हिं / मरा) & 3 Themes · Slate Clean, Obsidian Pro, Warm Paper
-- **Narration (9.6s):**
-  > Switch seamlessly between English, Hindi, and Marathi for the whole family, and choose between Slate Clean, Obsidian Pro dark mode, and Warm Paper themes.
-
-### [1:58 – 2:11] AI, Privacy & Cross-Device (`04c_sync_download`)
-- **On-Screen Caption:** Cloud Synced (Supabase RLS) & One-Tap Install · Web App + 1 MB Android APK
-- **Narration (12.8s):**
-  > Optional cloud sync via Supabase Row Level Security keeps all your devices in sync. And on the download page, install PriBudget as a web app in one tap or grab the tiny 1 MB Android APK.
-
-### [2:11 – 2:38] Honest Limitations & Roadmap (`05_limitations`)
-- **On-Screen Caption:** Honest Trade-Offs Built to Keep PriBudget Fast, Private & ₹0 Free Forever
-- **Narration (25.1s):**
-  > A few honest trade-offs by design: the 1 MB Android APK is a Chrome TWA for lightweight auto-updates. There's no bank linking — just manual or SMS and CSV paste — for privacy. Calendar dot ICS alarms keep hosting free forever, and free-tier AI has fair limits while offline math stays instant. Next up: steady bug fixes, mobile polish, and feedback-driven updates.
-
-### [2:38 – 2:58] Feedback & Thank You (`06_outro`)
-- **On-Screen Caption:** pribudget.pages.dev/download.html · github.com/pritam710/pribudget
-- **Narration (18.6s):**
-  > Share feature ideas or report bugs on GitHub Issues or in the comments below. Try PriBudget at pribudget.pages.dev/download.html. Thank you so much for watching and supporting my first big open-source build — every piece of feedback helps make it better for everyone!
+### [2:32 – 2:46] Feedback & Thank You (`scene7_outro`)
+- **Chapter Duration:** 14.83s (speech: 13.01s, pauses: 0.30s in / 1.53s out)
+- **Spoken Narration:**
+  > If you try PriBudget and spot a bug — or have an idea that would actually make it better — drop a comment or open an issue on GitHub. Thank you so much for watching, testing it out, and supporting my very first public launch!
 
 ## YouTube Chapters (Copy-Paste into Video Description)
 
 ```text
 0:00 Intro — Pritam Rathod & PriBudget v2.0
-0:14 Overview & Core Ledger
-1:01 Loans, Reminders & Payments
-1:35 AI, Privacy & Cross-Device
-2:11 Honest Limitations & Roadmap
-2:38 Feedback & Thank You
+0:18 Overview Dashboard
+0:37 Income, Assets & Bills
+1:00 Loans, Reminders & Payments
+1:33 AI, Languages, Themes & Cloud Sync
+2:02 Honest Limitations & Future Plans
+2:32 Feedback & Thank You
 ```
 
 ## Live Links
