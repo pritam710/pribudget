@@ -1,0 +1,196 @@
+1
+00:00:00,450 --> 00:00:03,428
+Hi, I'm Pritam Rathod, a B.Tech CSE student,
+
+2
+00:00:03,428 --> 00:00:06,270
+and PriBudget is my first official public,
+
+3
+00:00:06,270 --> 00:00:11,278
+open-source project built for everyday Indian
+personal and family finance.
+
+4
+00:00:11,278 --> 00:00:13,850
+Free, ad-free, and private by default.
+
+5
+00:00:14,850 --> 00:00:19,378
+On the Overview dashboard, you get an instant
+picture of your household
+
+6
+00:00:19,378 --> 00:00:23,459
+finances: your live Net Worth, your FOIR or EMI-
+to-income ratio,
+
+7
+00:00:23,459 --> 00:00:28,050
+total monthly cashflow, and how much you have
+actually saved this month.
+
+8
+00:00:28,800 --> 00:00:33,767
+Under Income and Rent, track salaries, rental
+income with tenant utility bills,
+
+9
+00:00:33,767 --> 00:00:37,790
+side earnings, and monthly returns from money
+you have lent out.
+
+10
+00:00:38,490 --> 00:00:43,714
+In Assets, PriBudget automatically tracks
+property net equity after linked loans,
+
+11
+00:00:43,714 --> 00:00:50,100
+vehicle depreciation, deposits, mutual funds,
+gold, and insurance policies with renewal
+
+12
+00:00:50,800 --> 00:00:54,250
+Bills and History brings together groceries,
+utilities,
+
+13
+00:00:54,250 --> 00:00:58,892
+daily expenses, and past monthly snapshots so
+you can review your spending
+
+14
+00:00:58,892 --> 00:01:00,460
+trends month after month.
+
+15
+00:01:01,310 --> 00:01:04,052
+Now let's look at Loans and money lent.
+
+16
+00:01:04,052 --> 00:01:09,957
+Tap Remind on any person's card to edit a custom
+message strictly for that borrower.
+
+17
+00:01:09,957 --> 00:01:13,543
+Set a specific date and time or a monthly
+schedule,
+
+18
+00:01:13,543 --> 00:01:17,128
+export a one-tap phone calendar alarm dot ICS
+file,
+
+19
+00:01:17,128 --> 00:01:19,870
+or send it directly on WhatsApp or SMS.
+
+20
+00:01:20,620 --> 00:01:23,503
+When someone pays back, tap Record Payment,
+
+21
+00:01:23,503 --> 00:01:26,052
+pick the exact amount, date, and time,
+
+22
+00:01:26,052 --> 00:01:28,130
+add an optional note, and save.
+
+23
+00:01:28,130 --> 00:01:34,970
+Your balance updates immediately and every entry
+is kept inside the card's expandable payment
+
+24
+00:01:35,770 --> 00:01:40,834
+PriBudget includes a Built-In AI Assistant that
+turns plain English sentences or
+
+25
+00:01:40,834 --> 00:01:44,378
+pasted SMS and CSV lines into structured ledger
+entries,
+
+26
+00:01:44,378 --> 00:01:47,100
+while keeping your data completely private.
+
+27
+00:01:47,800 --> 00:01:52,527
+Switch seamlessly between English, Hindi, and
+Marathi for the whole family,
+
+28
+00:01:52,527 --> 00:01:55,993
+and choose between Slate Clean, Obsidian Pro
+dark mode,
+
+29
+00:01:55,993 --> 00:01:57,380
+and Warm Paper themes.
+
+30
+00:01:58,080 --> 00:02:03,867
+Optional cloud sync via Supabase Row Level
+Security keeps all your devices in sync.
+
+31
+00:02:03,867 --> 00:02:07,981
+And on the download page, install PriBudget as a
+web app in
+
+32
+00:02:07,981 --> 00:02:10,910
+one tap or grab the tiny 1 MB Android APK.
+
+33
+00:02:11,810 --> 00:02:15,864
+A few honest trade-offs by design: the 1 MB
+Android APK is
+
+34
+00:02:15,864 --> 00:02:18,799
+a Chrome TWA for lightweight auto-updates.
+
+35
+00:02:18,799 --> 00:02:23,901
+There's no bank linking — just manual or SMS and
+CSV paste — for privacy.
+
+36
+00:02:23,901 --> 00:02:27,395
+Calendar dot ICS alarms keep hosting free
+forever,
+
+37
+00:02:27,395 --> 00:02:32,008
+and free-tier AI has fair limits while offline
+math stays instant.
+
+38
+00:02:32,008 --> 00:02:36,900
+Next up: steady bug fixes, mobile polish, and
+feedback-driven updates.
+
+39
+00:02:37,950 --> 00:02:43,363
+Share feature ideas or report bugs on GitHub
+Issues or in the comments below.
+
+40
+00:02:43,363 --> 00:02:46,949
+Try PriBudget at
+pribudget.pages.dev/download.html.
+
+41
+00:02:46,949 --> 00:02:51,870
+Thank you so much for watching and supporting my
+first big open-source
+
+42
+00:02:51,870 --> 00:02:56,510
+build — every piece of feedback helps make it
+better for everyone!
